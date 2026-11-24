@@ -78,6 +78,12 @@ tmux 3.8 by `testdata/diff/sample.txt`.)
 | `:index` † | A window of the current session by index (`list-panes -t :1`) |
 | `{last}` † | The last pane (`display-message -p -t '{last}'`) |
 
+`=name:` is checked against tmux 3.8 by `testdata/diff/targets.txt` (it does not take a session
+whose name it prefixes, where `name:` does; options set through it reach that pane alone, `-u`
+after `-t` too) and by `TestInsidePaneNewSessionTarget` (run with `TMUX_PANE`, as imux inside a
+pane: after `new-session -d`, `set-option -p` with no `-t` reaches that pane's session and
+`-t =name:` the new session's pane).
+
 ## 3. Commands and flags
 
 Every flag listed must work as in tmux 3.8. Aliases i-mux uses are in brackets. No other

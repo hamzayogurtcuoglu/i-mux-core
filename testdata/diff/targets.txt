@@ -100,3 +100,16 @@ run send-keys -t = x
 run send-keys -t '{mouse}' x
 run send-keys -t '~' x
 run send-keys -t '{marked}' x
+
+# =name: is the session of exactly that name, its current window and that window's active pane:
+# i-mux sets a new session's pane options with it right after new-session -d, which leaves the
+# list's current target where it was (i-mux's T106.4). wt2 comes first: wt: finds it by
+# prefix, =wt: must not. With new-window -t, =wt: is the session, and the first free index.
+run new-session -d -s wt2 -n two 'exec cat'
+run display-message -p -t wt: '#{session_name}'
+run set-option -p -t =wt: @imux_t one
+run new-session -d -s wt -n one 'exec cat' ; new-window -d -t =wt: -n other 'exec cat' ; split-window -t =wt:one 'exec cat'
+run set-option -p -t =wt: @imux_t one ; set-option -p -t =wt: @imux_u two ; set-option -p -t =wt: -u @imux_u
+run display-message -p -t =wt: '#{session_name}:#{window_name}.#{pane_index} #{pane_active} [#{@imux_t}] [#{@imux_u}]'
+run list-panes -s -t =wt -F '#{window_index}:#{window_name}.#{pane_index} [#{@imux_t}]'
+run list-panes -s -t =wt2 -F '#{window_index}:#{window_name}.#{pane_index} [#{@imux_t}]'

@@ -369,3 +369,40 @@ func TestInsidePaneTarget(t *testing.T) {
 		t.Errorf("tmux:\n%s\nimux-core:\n%s", a.Stdout, b.Stdout)
 	}
 }
+
+// TestInsidePaneNewSessionTarget checks what i-mux sets a new session's pane options by (its
+// T106.4): run with TMUX_PANE in its environment, a list whose new-session -d leaves the current
+// target at that pane's session, so set-option -p with no -t lands on that session's pane, while
+// -t =name: is the new session's pane.
+func TestInsidePaneNewSessionTarget(t *testing.T) {
+	ref, core := tmuxEngine(t), coreEngine(t)
+	run := func(eng *Binary) []Result {
+		env, err := NewEnv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(env.Dir)
+		defer eng.Stop(env)
+		ctx := context.Background()
+		if r := eng.Run(ctx, env, []string{"new-session", "-d", "-s", "alpha", "-x", "40", "-y", "10", "exec cat"}); r.Code != 0 {
+			t.Fatalf("%s new-session: %+v", eng.Name(), r)
+		}
+		inside := *env
+		inside.Vars = append(append([]string(nil), env.Vars...), "TMUX_PANE=%0")
+		return []Result{
+			eng.Run(ctx, &inside, []string{
+				"new-session", "-d", "-s", "wt", "-x", "40", "-y", "10", "-P", "-F", "#{pane_id}", "exec cat",
+				";", "set-option", "-p", "@imux_current", "yes",
+				";", "set-option", "-p", "-t", "=wt:", "@imux_named", "yes",
+			}),
+			eng.Run(ctx, env, []string{"list-panes", "-a", "-F", "#{session_name} #{pane_id} [#{@imux_current}] [#{@imux_named}]"}),
+		}
+	}
+	a, b := run(ref), run(core)
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("tmux:\n%+v\nimux-core:\n%+v", a, b)
+	}
+	if want := "alpha %0 [yes] []\nwt %1 [] [yes]\n"; a[1].Stdout != want {
+		t.Errorf("tmux's panes:\n%s\nwant:\n%s", a[1].Stdout, want)
+	}
+}
