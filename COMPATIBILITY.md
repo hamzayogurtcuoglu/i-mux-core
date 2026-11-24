@@ -17,9 +17,9 @@ anything listed here is a bug, unless §13 records it as a known difference.
 `make contract` lists anything recorded that `contract/expected.json` lacks, and fails if there
 is any. When i-mux starts using something new, add it here and to `contract/expected.json`.
 
-**Marks.** In the tables, **†** marks what only i-mux's e2e harness uses (the tests' own tmux
-calls, needed to run i-mux's e2e suite on i-mux-core in Phase 6), and **‡** what was found only
-in i-mux's source.
+**Marks.** In the tables, **†** marks what only i-mux's tests use (their own tmux calls: the e2e
+harness's, needed to run i-mux's e2e suite on i-mux-core in Phase 6, and a unit test's
+`start-server`), and **‡** what was found only in i-mux's source.
 
 **Reference version.** The reference is **tmux 3.8**, the newest behaviour i-mux handles (i-mux
 has code for 3.7's and 3.8's changes, such as a double click's second press and display-message's
@@ -69,6 +69,7 @@ tmux 3.8 by `testdata/diff/sample.txt`.)
 | `%N` | Pane id: almost every `-t` and `-s` |
 | `@N` | Window id: `set -w -t`, `select-window`, `kill-window`, `select-layout` |
 | `=name` | Session with exactly this name (no prefix match): `has-session`, `attach-session`, `switch-client`, `kill-session` |
+| `=name:` | The session with exactly this name, its current window and that window's active pane: `set-option -p -t` for a new session's pane options right after its `new-session -d`, which, unlike `split-window` and `new-window` without `-d`, leaves the list's current target where it was (i-mux's launchNew and restoreEmpty, its T106.4). With `new-window -t` (i-mux's restore) it is that session, the window taking the first free index |
 | `=name:index` | A window of a session by index, exactly: `new-window -t` |
 | `=` | In a mouse binding: the pane, window or status position under the mouse (`select-pane -t=`, `if -F -t=`, `switch-client -t =`, `run-shell -t =`) |
 | `/dev/ttysN` (a tty path) | A client by name (`client_name`): `-c` of display-message, display-popup, display-menu and switch-client; `-t` of command-prompt and detach-client |
@@ -127,6 +128,7 @@ command or flag is used.
 | `show-options` | `-g -p -q -t -v` and combinations (`-gqv`, `-pqv`) | |
 | `source-file` | `-q` + path | `-q` ignores a missing file |
 | `split-window` | `-h -v -b -f -d -l -c -t -P -F` + shell command | `-l N` cells; `-f` full width or height; `-b` before |
+| `start-server` † | | A unit test starts its config's server with a session in the same invocation (`start-server ; new-session -d …`): a server with no session exits (`exit-empty`) |
 | `swap-pane` | `-d -s -t` | |
 | `switch-client` | `-c -t -T` | `-T table` switches key table; `-t =` the clicked session; `-t =name` |
 | `unbind-key` | `-q -T` | |
