@@ -2274,19 +2274,32 @@ i-mux's `make ci` must pass with tmux exactly as before.
     active pane.
   - Esc, a release over the dragged pane, or a release outside every pane and window cancels,
     and nothing moves.
-  - `#{mouse_on_label}` is 1 when the press of a mouse binding was on a pane's border label
-    (`pane-border-status` top or bottom), else 0.
-  - `drop-target` is a pane flag, on by default. Off, the pane draws no zone and takes no drop.
-  - The default bindings stay tmux's (`M-MouseDrag1Border { move-pane -M }`). i-mux binds a drag
-    on a label itself.
+  - After a drop the dragged pane is the active pane wherever it went, as an editor focuses what
+    was dropped (`join-pane` without `-d`; after a swap the focus follows the dragged pane).
+  - In a zoomed window no drag starts; the press does what it did. A window's only pane has the
+    other windows of the status line as its targets; dropped there, its window closes, as
+    `join-pane` closes it.
+  - A press on a title is told as tmux 3.8 tells it: ranges on pane border status lines, which
+    the engine lacks (COMPATIBILITY.md, "Not yet"). A `#[range=control|N]` range in
+    `pane-border-format` gives `MouseDown1ControlN` and `MouseDrag1ControlN` (N from 0 to 9)
+    with `mouse_pane` that pane. Checked against the pinned tmux 3.8 with a pty client.
+  - `drag-drop` is a pane flag, on by default. Off, the pane is not dragged, by tmux's
+    `M-MouseDrag1Pane` and `M-MouseDrag1Border` defaults either, and it draws no zone and takes no
+    drop. i-mux turns it off on its sidebars.
+  - The default bindings stay tmux's (`M-MouseDrag1Border { move-pane -M }` and the others).
+    i-mux binds `MouseDrag1ControlN` on its titles itself.
 - **Acceptance:**
   - Unit tests:
     - A drag over each edge's part of a pane, and over its centre, draws the zone there. The
       release gives the layout `join-pane` or `swap-pane` would.
     - Over a status-line window, the pane moves there.
     - Esc, a release on the dragged pane and a release outside each cancel.
-    - A pane with `drop-target off` takes no drop.
-    - `#{mouse_on_label}` is 1 on a label and 0 on a border elsewhere.
+    - A pane with `drag-drop off` takes no drop and does not move with Alt+drag.
+    - The dragged pane is the active one after a drop; a zoomed window starts no drag; a
+      window's only pane dropped into another window closes its window.
+  - Differential tests against the pinned tmux: a `#[range=control|N]` title gives
+    `MouseDown1ControlN` and `MouseDrag1ControlN` with that pane as `mouse_pane`, and a press on
+    the border elsewhere gives `MouseDown1Border`.
   - An e2e scenario with a pty client drags a label onto another pane's left part.
   - Linux, macOS and Windows CI (ConPTY reports drags).
 - **Depends on:** C12.3.
