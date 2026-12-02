@@ -2,6 +2,7 @@
 # active pane and window, a source window that empties, a session that empties, the errors.
 size 80x24
 run new-session -d -s a 'exec cat' ; split-window -h -t a 'exec cat' ; new-window -d -t a 'exec cat' ; split-window -v -t a:1 'exec cat'
+run set-hook -g pane-moved 'set -gF @moved "#{@moved}#{hook_pane} #{hook_window} #{hook_old_window} #{hook_new_window} #{hook_old_window_index} #{hook_window_index} #{hook_new_window_index}|"'
 run list-panes -s -t a -F '#{window_index} #{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height} #{pane_active}'
 run join-pane -h -s a:1.0 -t a:0.1
 run list-panes -s -t a -F '#{window_index} #{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height} #{pane_active}'
@@ -23,3 +24,4 @@ run list-panes -s -t a -F '#{window_index} #{pane_id} #{pane_left},#{pane_top} #
 run join-pane -d -s b:0.0 -t a:0.0
 run has-session -t b
 run list-sessions -F '#{session_name} #{session_windows}'
+run show -gv @moved

@@ -167,7 +167,10 @@ layout scenarios through the commands. What they showed:
   unzoomed. Without `-d` the moved pane is active and its window current; a source window left
   with no pane closes, and a session left with no window ends. Errors as tmux's: `source and
   target panes must be different`, `size or position …`, and `pane is not floating` for
-  `move-pane`'s floating flags. `break-pane` is C12.5's.
+  `move-pane`'s floating flags. `break-pane` is C12.5's. `pane-moved` fires after the move,
+  before an emptied source window closes, with tmux's payload (`hook_pane`, `hook_window`,
+  `hook_old_window`, `hook_new_window`, `hook_old_window_index`, `hook_window_index`,
+  `hook_new_window_index`).
 
 Not yet: the command client's own variables in lists (`#{client_name}` of an unattached
 client is `client-PID` in tmux, which nothing compares); `switch-client -T` (key tables,

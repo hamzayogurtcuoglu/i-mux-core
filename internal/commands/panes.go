@@ -527,7 +527,7 @@ func joinPane(move bool) execFunc {
 		if err != nil {
 			return fmt.Errorf("size or position %v", err)
 		}
-		srcW := src.P.Window
+		srcW, srcIdx := src.P.Window, src.WL.Index
 		empty, err := t.JoinPane(src.P, dst.P, model.SplitOptions{
 			Horizontal: a.Has('h'), Before: a.Has('b'), Full: a.Has('f'), Size: size, Detached: a.Has('d'),
 		})
@@ -540,6 +540,18 @@ func joinPane(move bool) execFunc {
 		if !a.Has('d') {
 			dst.S.SelectWindow(dst.WL)
 			it.setCurrent(sessionState(dst.S))
+		}
+		// pane-moved (window_fire_pane_moved), before an emptied source window closes.
+		if !it.noHooks {
+			ev := PaneEvent("pane-moved", src.P)
+			ev.Items["old_window"] = "@" + strconv.Itoa(srcW.ID)
+			ev.Names["old_window"] = srcW.Name
+			ev.Items["new_window"] = ev.Items["window"]
+			ev.Names["new_window"] = ev.Names["window"]
+			ev.Items["old_window_index"] = strconv.Itoa(srcIdx)
+			ev.Items["window_index"] = strconv.Itoa(dst.WL.Index)
+			ev.Items["new_window_index"] = ev.Items["window_index"]
+			it.after = append(it.after, afterItem{hook: &ev})
 		}
 		if empty {
 			it.Host.CloseWindow(srcW)
