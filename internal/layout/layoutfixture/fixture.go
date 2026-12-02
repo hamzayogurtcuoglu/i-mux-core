@@ -27,6 +27,8 @@ import (
 //	zoom %N                      resize-pane -Z (toggles)
 //	select %N                    select-pane
 //	swap %A %B [-d]              swap-pane -s %A -t %B
+//	join %A %B [-h] [-b] [-f] [-d] [-l N|N%]
+//	                             join-pane -s %A -t %B
 //	window WxH                   resize-window
 //	layout <string>|$N|v1$N      select-layout: a string, or what step N showed (v2 or v1)
 //
@@ -258,6 +260,11 @@ func tmuxArgs(st Step, states []State) ([]string, error) {
 			return nil, err
 		}
 		return append([]string{"swap-pane", "-s", w[1], "-t", w[2]}, w[3:]...), nil
+	case "join":
+		if err := need(3); err != nil {
+			return nil, err
+		}
+		return append([]string{"join-pane", "-s", w[1], "-t", w[2]}, w[3:]...), nil
 	case "window":
 		if err := need(2); err != nil {
 			return nil, err

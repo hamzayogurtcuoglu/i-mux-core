@@ -159,6 +159,15 @@ layout scenarios through the commands. What they showed:
 - `respawn-pane` without `-k` refuses a live pane (`pane s:0.1 still active`), and keeps the
   pane's command and directory unless given new ones.
 - A window takes `pane-border-status` from its first pane, and every window follows a change.
+- `join-pane` and `move-pane` (C12.3, E20; `testdata/layout/join.txt`,
+  `testdata/diff/joinpane.txt`): the target is split as `split-window` splits it, the source's
+  cell closes and the source takes the new cell, beside the target in the pane list, as tmux
+  3.8's `cmd_join_pane_exec` does in that order; within one window too (tmux 3.8 no longer
+  refuses it). `-l` and `-p` measure the target, or the window with `-f`, after both windows are
+  unzoomed. Without `-d` the moved pane is active and its window current; a source window left
+  with no pane closes, and a session left with no window ends. Errors as tmux's: `source and
+  target panes must be different`, `size or position …`, and `pane is not floating` for
+  `move-pane`'s floating flags. `break-pane` is C12.5's.
 
 Not yet: the command client's own variables in lists (`#{client_name}` of an unattached
 client is `client-PID` in tmux, which nothing compares); `switch-client -T` (key tables,
@@ -521,8 +530,8 @@ opens the window, pane and session menus. Dragging a border (`resize-pane -M`) m
 borders at and around the press as tmux's `cmd_resize_pane_mouse_resize_tiled` does, a corner
 moving both, panes keeping their minimum size (C5.4, `testdata/diff/mousedrag.txt`). Those that
 enter copy mode (drags, the wheel and double and triple clicks in a pane that asked for no
-mouse) work with copy mode (C4.8, `testdata/diff/copymode.txt`), and the floating-pane ones (`new-pane`, `move-pane`, `join-pane`, `break-pane`, the
-`ControlN` border buttons) are not in i-mux's contract. One difference in timing: tmux queues a
+mouse) work with copy mode (C4.8, `testdata/diff/copymode.txt`), and the floating-pane ones (`new-pane`, `break-pane -W`, `move-pane`'s floating flags, the
+`ControlN` border buttons of tmux's default `pane-border-format`) are not in i-mux's contract. One difference in timing: tmux queues a
 binding's commands, so a press and its release read together reach a menu the press opens only
 after the release; the engine runs the binding at once, so that release closes the menu as a
 later one would on tmux. A menu opened with `-O` is chosen only by a press (E19, C12.1): tmux

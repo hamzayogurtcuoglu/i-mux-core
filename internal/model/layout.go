@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/layout"
@@ -86,6 +87,93 @@ func (t *Tree) SplitPane(target *Pane, o SplitOptions) (*Pane, error) {
 		t.SetActivePane(w, p)
 	}
 	return p, nil
+}
+
+// joining is the id a joined pane's new cell has while its old one closes: no pane has it.
+const joining = -1 << 30
+
+// JoinPane moves src beside dst, as join-pane and move-pane -s src -t dst do for tiled panes
+// (tmux 3.8's cmd_join_pane_exec): dst is split as split-window splits it, src's cell closes,
+// and src takes the new cell, before or after dst in the pane list. Within one window too.
+// Both windows are unzoomed first. It reports whether src's window was left with no pane, in
+// which case the caller removes it.
+func (t *Tree) JoinPane(src, dst *Pane, o SplitOptions) (srcEmpty bool, err error) {
+	sw, dw := src.Window, dst.Window
+	t.Unzoom(dw)
+	t.Unzoom(sw)
+	if src == dst {
+		return false, errors.New("source and target panes must be different")
+	}
+	typ := layout.TopBottom
+	if o.Horizontal {
+		typ = layout.LeftRight
+	}
+	if err := dw.Layout.Split(dst.ID, joining, layout.SplitOptions{
+		Type: typ, Size: o.Size, Before: o.Before, Full: o.Full,
+	}); err != nil {
+		return false, err
+	}
+	// The source leaves its window: its cell, its place in the lists and, in another window,
+	// its place as the active pane (window_lost_pane).
+	i := sw.PaneIndex(src)
+	if len(sw.Panes) > 1 {
+		sw.Layout.Close(src.ID)
+	}
+	sw.Panes = append(sw.Panes[:i], sw.Panes[i+1:]...)
+	sw.ZOrder = removePane(sw.ZOrder, src)
+	if sw != dw {
+		sw.last = removePane(sw.last, src)
+		if sw.Active == src {
+			t.loseActive(sw, src, i)
+		}
+	}
+	// And joins dst's: beside dst in the lists, in the new cell.
+	j := dw.PaneIndex(dst)
+	if !o.Before {
+		j++
+	}
+	dw.Panes = slices.Insert(dw.Panes, j, src)
+	k := zIndex(dw, dst)
+	if k < 0 {
+		k = len(dw.ZOrder)
+	} else if !o.Before {
+		k++
+	}
+	dw.ZOrder = slices.Insert(dw.ZOrder, k, src)
+	dw.Layout.Rename(joining, src.ID)
+	src.Window = dw
+	src.Options.Parent = dw.Options
+	src.Changed = true
+	if sw != dw {
+		t.fixPanes(sw)
+	}
+	t.fixPanes(dw)
+	if !o.Detached {
+		t.SetActivePane(dw, src)
+	}
+	return len(sw.Panes) == 0, nil
+}
+
+// loseActive gives w a new active pane when p, which was at index i, left it, as tmux's
+// window_lost_pane: the last pane, else the one before, else the one after.
+func (t *Tree) loseActive(w *Window, p *Pane, i int) {
+	switch {
+	case w.LastPane() != nil:
+		w.Active = w.LastPane()
+		w.last = w.last[1:]
+	case len(w.Panes) == 0:
+		w.Active = nil
+	case i > 0:
+		w.Active = w.Panes[i-1]
+	default:
+		w.Active = w.Panes[0]
+	}
+	if w.Active != nil {
+		w.Active.Changed = true
+		if t.ActiveChanged != nil {
+			t.ActiveChanged(w, w.Active, p)
+		}
+	}
 }
 
 // SetActivePane makes p the active pane, unzooming the window if p is hidden by the zoom.

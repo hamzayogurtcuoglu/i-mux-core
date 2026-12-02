@@ -61,6 +61,11 @@ func (h *fakeHost) PaneKey(p *model.Pane, k keys.Key) bool {
 }
 
 func (h *fakeHost) DragResize(string, *tgt.Mouse) {}
+func (h *fakeHost) CloseWindow(w *model.Window) {
+	if len(w.Panes) == 0 {
+		h.tree.RemoveWindow(w)
+	}
+}
 
 func (h *fakeHost) CopyMode(*model.Pane, CopyModeSpec) {}
 

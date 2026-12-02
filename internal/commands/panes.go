@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/format"
+	"github.com/hamzayogurtcuoglu/i-mux-core/internal/layout"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/model"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/target"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/vt"
@@ -492,6 +493,62 @@ func swapPane(it *Item) error {
 	return nil
 }
 
+// joinPane is join-pane, and with move set move-pane (tmux 3.8's cmd_join_pane_exec) for tiled
+// panes: -s moves beside -t as split-window would place a new pane there.
+func joinPane(move bool) execFunc {
+	return func(it *Item) error {
+		a := it.Cmd.Args
+		if move {
+			if a.Has('M') {
+				return movePaneMouse(it)
+			}
+			// The floating panes' flags: every pane here is tiled.
+			for _, f := range []byte("PzXYUDLR") {
+				if a.Has(f) {
+					return errors.New("pane is not floating")
+				}
+			}
+		}
+		dst, err := it.findFlag('t', target.Pane, 0)
+		if err != nil {
+			return err
+		}
+		src, err := it.findFlag('s', target.Pane, target.DefaultMarked)
+		if err != nil {
+			return err
+		}
+		t := it.Host.Tree()
+		t.Unzoom(dst.W)
+		t.Unzoom(src.W)
+		if src.P == dst.P {
+			return errors.New("source and target panes must be different")
+		}
+		size, err := splitSize(it, dst, a.Has('h'))
+		if err != nil {
+			return fmt.Errorf("size or position %v", err)
+		}
+		srcW := src.P.Window
+		empty, err := t.JoinPane(src.P, dst.P, model.SplitOptions{
+			Horizontal: a.Has('h'), Before: a.Has('b'), Full: a.Has('f'), Size: size, Detached: a.Has('d'),
+		})
+		if errors.Is(err, layout.ErrNoSpace) {
+			return errors.New("size or position no space for a new pane")
+		}
+		if err != nil {
+			return err
+		}
+		if !a.Has('d') {
+			dst.S.SelectWindow(dst.WL)
+			it.setCurrent(sessionState(dst.S))
+		}
+		if empty {
+			it.Host.CloseWindow(srcW)
+		}
+		it.Host.OptionChanged("")
+		return nil
+	}
+}
+
 // respawnPane is respawn-pane: the pane's program started again, the old one killed with -k.
 func respawnPane(it *Item) error {
 	if err := notImplemented(it, "E"); err != nil {
@@ -757,5 +814,15 @@ func capturePane(it *Item) error {
 	p.Mu.Unlock()
 	// The last newline is taken off and one is always printed.
 	it.Out.WriteString(strings.TrimSuffix(text, "\n") + "\n")
+	return nil
+}
+
+// movePaneMouse is move-pane -M from a mouse binding (C12.4): the drag of the key that ran the
+// command moves the pane under it. Without a mouse event it does nothing, as tmux.
+func movePaneMouse(it *Item) error {
+	m := it.Mouse()
+	if m == nil || it.Client == nil {
+		return nil
+	}
 	return nil
 }

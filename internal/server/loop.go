@@ -540,6 +540,21 @@ func (s *Server) RemovePane(p *model.Pane) {
 	s.checkExit()
 }
 
+// CloseWindow takes out a window its last pane left (join-pane's source), and its session if
+// that was its last window, as tmux's server_kill_window.
+func (s *Server) CloseWindow(w *model.Window) {
+	if len(w.Panes) != 0 || s.tree.Window(w.ID) != w {
+		return
+	}
+	sess := w.Session()
+	if s.tree.RemoveWindow(w) {
+		s.tree.RemoveSession(sess)
+		s.sessionGone(sess)
+	}
+	s.redrawAll()
+	s.checkExit()
+}
+
 // checkExit ends the server when it has no session and no client, as tmux's exit-empty does,
 // or once kill-server has run.
 func (s *Server) checkExit() {

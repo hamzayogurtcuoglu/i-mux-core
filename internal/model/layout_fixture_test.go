@@ -181,6 +181,48 @@ func replay(steps []layoutfixture.Step) ([]layoutfixture.State, error) {
 				break
 			}
 			tr.SwapPanes(src, dst, len(a) > 3 && a[3] == "-d")
+		case "join":
+			var src, dst *Pane
+			if src, err = pane(a[1]); err != nil {
+				break
+			}
+			if dst, err = pane(a[2]); err != nil {
+				break
+			}
+			o := SplitOptions{Size: -1}
+			size := ""
+			for i := 3; i < len(a); i++ {
+				switch a[i] {
+				case "-h":
+					o.Horizontal = true
+				case "-b":
+					o.Before = true
+				case "-f":
+					o.Full = true
+				case "-d":
+					o.Detached = true
+				case "-l":
+					i++
+					size = a[i]
+				}
+			}
+			// join-pane unzooms before it measures (layout_get_tiled_cell).
+			tr.Unzoom(dst.Window)
+			if size != "" {
+				cur := dst.Sy
+				switch {
+				case o.Full && o.Horizontal:
+					cur = w.Sx
+				case o.Full:
+					cur = w.Sy
+				case o.Horizontal:
+					cur = dst.Sx
+				}
+				if o.Size, err = sizeArg(size, cur); err != nil {
+					break
+				}
+			}
+			_, err = tr.JoinPane(src, dst, o)
 		case "window":
 			x, y, _ := layoutfixture.Size(a[1])
 			tr.ResizeWindowManual(w, x, y)

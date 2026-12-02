@@ -65,6 +65,9 @@ type Host interface {
 	DefaultSize(s *model.Session) (sx, sy, xpixel, ypixel int)
 	// RemovePane takes a pane out, killing its program, and its window and session if empty.
 	RemovePane(p *model.Pane)
+	// CloseWindow takes out a window its last pane left (join-pane's source), and its
+	// session if that was its last window.
+	CloseWindow(w *model.Window)
 	// Respawn starts a pane's program again, killing the one it has.
 	Respawn(p *model.Pane, spec pty.Spec) error
 	// ServerInfo is what the server's format variables give (pid, start_time, …).
@@ -306,6 +309,8 @@ func buildImplemented() {
 		"kill-window":         killWindow,
 		"kill-pane":           killPane,
 		"swap-pane":           swapPane,
+		"join-pane":           joinPane(false),
+		"move-pane":           joinPane(true),
 		"respawn-pane":        respawnPane,
 		"resize-pane":         resizePane,
 		"resize-window":       resizeWindow,

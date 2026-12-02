@@ -2244,7 +2244,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **Status:** done. `cli.Attach` (`internal/cli/stream.go`) behind `engine.Attach`; a line that
   would start a server finds none (`-N`), so nothing needs refusing by name.
 
-### [ ] C12.3 join-pane and move-pane
+### [x] C12.3 join-pane and move-pane
 - **Goal:** the commands a pane's move needs, as tmux 3.8 runs them for tiled panes (E20).
 - **Details:**
   - `join-pane` and `move-pane` (`-b -d -f -h -v -l size -p percent -s src -t dst`, the marked
@@ -2264,6 +2264,13 @@ i-mux's `make ci` must pass with tmux exactly as before.
   script); a source window that empties; the error of a pane joined to itself. Layout strings,
   pane lists and outputs match tmux's.
 - **Depends on:** none.
+- **Status:** done. `model.Tree.JoinPane` (split with a placeholder id, close the source's cell,
+  rename), `loseActive` as `window_lost_pane`; `joinPane(move)` for both commands, `-M` handed to
+  C12.4's `movePaneMouse`; `Host.CloseWindow` for an emptied source. `testdata/layout/join.txt`
+  (18 steps, recorded from tmux 3.8: four sides, `-l`, `-f`, `-d`, zoom, a border status line,
+  the error) passes in the model and `TestLayoutScenarios`; `testdata/diff/joinpane.txt` (between
+  windows and sessions, an emptied window and session, the floating flag, `-l 500`) matches
+  tmux in `TestScripts`.
 
 ### [ ] C12.4 A pane dragged with the mouse to another place
 - **Goal:** panes moved by their title, as VS Code moves editor groups, for i-mux (E20; i-mux's
