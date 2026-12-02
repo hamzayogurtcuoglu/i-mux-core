@@ -2244,20 +2244,25 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **Status:** done. `cli.Attach` (`internal/cli/stream.go`) behind `engine.Attach`; a line that
   would start a server finds none (`-N`), so nothing needs refusing by name.
 
-### [ ] C12.3 join-pane, move-pane and break-pane
+### [ ] C12.3 join-pane and move-pane
 - **Goal:** the commands a pane's move needs, as tmux 3.8 runs them for tiled panes (E20).
 - **Details:**
-  - `join-pane` and `move-pane` (`-b -d -f -h -v -l size -s src -t dst`, the marked pane as the
-    default `-s`): the source pane moves beside the target as `split-window` would place a new
-    one; a source window left with no pane closes, as tmux's does.
-  - `break-pane` (`-a -b -d -n name -P -F format -s src -t dst`): the pane leaves for a new
-    window.
-  - tmux 3.8's floating-pane flags of `move-pane` and `break-pane` stay out, as floating panes do
-    (K6).
+  - `join-pane` and `move-pane` (`-b -d -f -h -v -l size -p percent -s src -t dst`, the marked
+    pane as the default `-s`): the target is split as `split-window` splits it, the source's cell
+    closes, and the source pane takes the new cell, before or after the target in the pane list
+    (tmux 3.8's `cmd_join_pane_exec`, in that order). Within one window too: tmux 3.8 dropped
+    "can't join a pane to its own window". A source window left with no pane closes.
+  - Without `-d` the moved pane is its window's active pane and its window the session's
+    current; the source window's active pane, when it was the moved one, is chosen as when a
+    pane exits (the last one, else the one before, else the one after).
+  - tmux 3.8's floating-pane flags of `move-pane` (`-P -z -X -Y -U -D -L -R`) answer "pane is not
+    floating", as they do there for a tiled pane; `-M` is C12.4's.
+  - `break-pane` is C12.5's: its one-pane case moves a window between sessions, which the engine
+    cannot do yet (no `move-window` or `link-window`), and a pane's drag does not need it.
 - **Acceptance:** differential tests against the pinned tmux: joining left, right, above and
-  below, with `-l`, `-f` and `-d`; a source window that empties; a target in another session;
-  `break-pane` with `-n`, `-P -F` and `-d`; the errors (a pane joined to itself, joining a
-  window's only pane into the same window). Layout strings and outputs match tmux's.
+  below, with `-l`, `-f` and `-d`, in one window (layout scenarios) and from another window (a
+  script); a source window that empties; the error of a pane joined to itself. Layout strings,
+  pane lists and outputs match tmux's.
 - **Depends on:** none.
 
 ### [ ] C12.4 A pane dragged with the mouse to another place
@@ -2270,8 +2275,8 @@ i-mux's `make ci` must pass with tmux exactly as before.
     by the pane's nearest edge (left, right, top or bottom; a third of its width or height), or
     its centre. Over a window of the status line, the zone is that window's range.
   - The release on an edge's part runs `join-pane` beside that pane (`-h` or `-v`, `-b` for left
-    and top). On the centre it runs `swap-pane`; on a window, `join-pane` into it, beside its
-    active pane.
+    and top). On the centre it runs `swap-pane`; on a window, `join-pane -h` into it, to the
+    right of its active pane (side by side, as an editor group joins the row).
   - Esc, a release over the dragged pane, or a release outside every pane and window cancels,
     and nothing moves.
   - After a drop the dragged pane is the active pane wherever it went, as an editor focuses what
@@ -2302,6 +2307,14 @@ i-mux's `make ci` must pass with tmux exactly as before.
     the border elsewhere gives `MouseDown1Border`.
   - An e2e scenario with a pty client drags a label onto another pane's left part.
   - Linux, macOS and Windows CI (ConPTY reports drags).
+- **Depends on:** C12.3.
+
+### [ ] C12.5 break-pane
+- **Goal:** `break-pane` (`-a -b -d -n name -P -F format -s src -t dst`) as tmux 3.8 runs it for
+  tiled panes: the pane leaves for a new window (E20).
+- **Details:** its one-pane case links the window into the target session and unlinks it from
+  the source, which needs `move-window`/`link-window` underneath; the other case makes a window.
+- **Acceptance:** differential tests: `-n`, `-P -F`, `-d`, `-a`/`-b`, another session.
 - **Depends on:** C12.3.
 
 ---
