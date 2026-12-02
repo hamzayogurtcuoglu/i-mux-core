@@ -2278,9 +2278,12 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **Details:**
   - `move-pane -M` on a tiled pane begins a drag, from a mouse binding only, as `resize-pane -M`
     does. The server follows the motion reports itself: no command runs per motion.
-  - The drop zone is drawn in `pane-drop-style` over the pane under the pointer. It is the part
-    by the pane's nearest edge (left, right, top or bottom; a third of its width or height), or
-    its centre. Over a window of the status line, the zone is that window's range.
+  - The drop zone is chosen on the pane under the pointer: the part by its nearest edge (left,
+    right, top or bottom) when the pointer is within a third of its width or height of that
+    edge, else its centre. It is drawn in `pane-drop-style` over what the drop gives, as an
+    editor shows it: the half of the pane by that edge (where the dragged pane will go), or the
+    whole pane for a swap; the text under it stays. Over a window of the status line, the zone
+    is that window's range.
   - The release on an edge's part runs `join-pane` beside that pane (`-h` or `-v`, `-b` for left
     and top). On the centre it runs `swap-pane`; on a window, `join-pane -h` into it, to the
     right of its active pane (side by side, as an editor group joins the row).
