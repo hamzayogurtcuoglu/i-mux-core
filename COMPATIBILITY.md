@@ -543,8 +543,13 @@ An SGR motion report that ends in `m` (`ESC [ < 35 ; x ; y m`, how the Windows c
 the mouse moving with no button held) is a motion, as if it ended in `M`, not a release: tmux
 reads it as a release, but no terminal tmux supports sends it (C8.10).
 
-Not yet: scrollbars and floating panes (the engine has neither), ranges on pane border status
-lines (`ControlN`), `mouse_word`, `mouse_line` and `mouse_hyperlink`.
+A range of a pane's border status line (`pane-border-format`) gives `ControlN` keys as in tmux
+3.8's `window_pane_status_get_range` (C12.4, `testdata/diff/bordercontrol.txt`): N is the
+range's argument, `mouse_pane` that pane, and the format starts two cells into the line;
+`MouseDrag1ControlN` follows from a drag that starts there. The border elsewhere stays `Border`.
+
+Not yet: scrollbars and floating panes (the engine has neither), `mouse_word`, `mouse_line` and
+`mouse_hyperlink`.
 
 ### Extended keys
 
@@ -732,6 +737,8 @@ where it needs it.
 | # | Extension | Why |
 | --- | --- | --- |
 | X1 | **The argv form of `run-shell` and `if-shell`** (E14). A command whose text, after leading spaces, starts with `["` and is a JSON array of strings runs that argv directly, with no shell: the JSON is parsed before formats are expanded, then each element is expanded on its own, so values never need quoting. `{"argv": [...], "quiet": true}` does the same and also discards the output and the exit status, as `>/dev/null 2>&1 \|\| true` does. Otherwise output and exit status are handled as for a shell command, and for `if-shell` the exit status picks the branch. On every system the engine implements and tests it; i-mux uses it on Windows, where there is no POSIX shell | i-mux's bindings and hooks run `'<imux>' … >/dev/null 2>&1 \|\| true`, a POSIX line |
+
+| X2 | **A tiled pane dragged to another place** (E20, C12.4). `move-pane -M` on a tiled pane, from a mouse binding (tmux 3.8 drags only floating panes with it), starts a drag the server follows itself. Over the pane under the pointer, the part by its nearest edge (within a third of its width or height) or its centre is the place, drawn in `pane-drop-style` over what the drop gives (the half by that edge, or the whole pane); over a window of the status line, that window's range. The release runs `join-pane` (`-h` or `-v`, `-b` for left and top; `-h` beside a window's active pane) or, on a centre, `swap-pane` and `select-pane` of the dragged pane. Esc, a release on the dragged pane or outside every pane and window cancels; a zoomed window starts no drag. Two options of the engine's own: `pane-drop-style` (window; `bg=themeblue,fg=themewhite`) and `drag-drop` (window and pane flag, on; off, the pane is neither dragged nor dropped onto). The default bindings stay tmux's | i-mux moves panes by their titles, as an editor moves editor groups (its D141) |
 
 A shell command that is not in the argv form runs in `/bin/sh -c` on macOS and Linux, as in
 tmux, and in `%COMSPEC% /d /s /c` on Windows (E14).

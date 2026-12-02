@@ -6,6 +6,10 @@ var EngineTable = []Entry{
 	// allow-default-colours off: a program cannot set or reset the pane's default colours
 	// (OSC 10, 11, 110, 111), so window-style and window-active-style stay.
 	{Name: "allow-default-colours", Type: TypeFlag, Scope: ScopeWindow | ScopePane, Flags: 0, DefaultNum: 1},
+	// drag-drop off: the pane is neither dragged to another place nor dropped onto (E20).
+	{Name: "drag-drop", Type: TypeFlag, Scope: ScopeWindow | ScopePane, Flags: 0, DefaultNum: 1},
+	// pane-drop-style is a pane's drop zone while a pane is dragged over it (E20).
+	{Name: "pane-drop-style", Type: TypeString, Scope: ScopeWindow, Flags: IsStyle, DefaultStr: "bg=themeblue,fg=themewhite", HasSeparator: true, Separator: ","},
 }
 
 func init() { Table = append(Table, EngineTable...) }

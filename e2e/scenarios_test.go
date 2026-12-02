@@ -585,3 +585,42 @@ func TestFocusEventsWhenTheQueriesTimeOut(t *testing.T) {
 	c := w.attach(80, 24)
 	c.waitOutput("\x1b[?1004h\x1b]11;rgb:27/2c/36\x07", 10*time.Second)
 }
+
+// TestDragPaneByTitle (E20, C12.4): a pane's title, a control range of pane-border-format bound
+// to move-pane -M, dragged by the mouse in a PTY client onto the other pane's left part moves
+// the pane there, as an editor group moves.
+func TestDragPaneByTitle(t *testing.T) {
+	w := newWorld(t)
+	w.config(
+		"set -g mouse on",
+		"set -g status off",
+		"set -g pane-border-status top",
+		"set -g pane-border-format '#[range=control|0]T#{pane_id}#[norange]'",
+		"bind -n MouseDrag1Control0 { move-pane -M }",
+	)
+	w.ok("new-session", "-d", "-s", "a", "-x", "80", "-y", "24", "exec cat")
+	w.ok("split-window", "-h", "-t", "a", "exec cat")
+	c := w.attach(80, 24)
+	c.waitMouse()
+	c.waitText("T%1")
+	// %1's title starts at column 43 (1-based 44), on the top line; %0's left part is at 3,12.
+	c.typ("\x1b[<0;44;1M")
+	c.typ("\x1b[<32;45;1M")
+	c.typ("\x1b[<32;4;12M")
+	c.typ("\x1b[<0;4;12m")
+	// %1 joins %0's cell on its left: the two share %0's 40 columns.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := w.ok("list-panes", "-t", "a", "-F", "#{pane_id}:#{pane_left}")
+		if got == "%1:0\n%0:21\n" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("panes after the drop: %q", got)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := w.format("a", "#{pane_id}"); got != "%1" {
+		t.Fatalf("active after the drop: %q, want %%1", got)
+	}
+}

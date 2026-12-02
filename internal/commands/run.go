@@ -50,6 +50,9 @@ type Host interface {
 	// DragResize is resize-pane -M: the client's drag, from the event m on, moves the borders
 	// under it.
 	DragResize(client string, m *target.Mouse)
+	// DragMove is move-pane -M: the client's drag of a pane's title moves that pane where the
+	// drag is released (E20).
+	DragMove(client string, m *target.Mouse)
 	// OptionChanged tells the server an option was set, to apply and redraw what depends on
 	// it (tmux's options_push_changes).
 	OptionChanged(name string)

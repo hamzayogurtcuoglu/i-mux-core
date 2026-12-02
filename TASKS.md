@@ -2272,7 +2272,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   windows and sessions, an emptied window and session, the floating flag, `-l 500`) matches
   tmux in `TestScripts`.
 
-### [ ] C12.4 A pane dragged with the mouse to another place
+### [x] C12.4 A pane dragged with the mouse to another place
 - **Goal:** panes moved by their title, as VS Code moves editor groups, for i-mux (E20; i-mux's
   D141, its T134.1).
 - **Details:**
@@ -2318,6 +2318,18 @@ i-mux's `make ci` must pass with tmux exactly as before.
   - An e2e scenario with a pty client drags a label onto another pane's left part.
   - Linux, macOS and Windows CI (ConPTY reports drags).
 - **Depends on:** C12.3.
+- **Status:** done. `internal/server/panedrag.go`: `borderRangeAt` (ranges of a pane's border
+  status line, two cells in) makes `ControlN` in `checkMouse`; `DragMove` behind `Host` and
+  `movePaneMouse`; `moveDrag` follows the pointer (`dropAt`: a status-line window, or a pane's
+  part by its nearest edge in thirds, else its centre) and `moveDrop` runs `join-pane` or
+  `swap-pane ; select-pane`; Esc in `dispatch` cancels. `render.Drop` draws the zone after the
+  status line, its text kept. `drag-drop` and `pane-drop-style` in `EngineTable` and the
+  contract. Tests: `TestPaneDragEdges` (four sides, the zone and the active pane),
+  `TestPaneDragCentreSwaps`, `TestPaneDragCancels` (Esc, on itself, `drag-drop off`),
+  `TestPaneDragNotStarted` (`drag-drop off`, zoomed), `TestPaneDragToWindow` (a status-line
+  window; an emptied window closes), five times in a row; `testdata/diff/bordercontrol.txt`
+  against tmux 3.8 (`Control0`, `Control3`, `Border`, `MouseDrag1Control0`, with `mouse_pane`
+  and the position); e2e `TestDragPaneByTitle` in a PTY client.
 
 ### [ ] C12.5 break-pane
 - **Goal:** `break-pane` (`-a -b -d -n name -P -F format -s src -t dst`) as tmux 3.8 runs it for

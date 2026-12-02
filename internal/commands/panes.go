@@ -824,5 +824,10 @@ func movePaneMouse(it *Item) error {
 	if m == nil || it.Client == nil {
 		return nil
 	}
+	s, _, mp := target.MousePane(it.Host.Tree(), m)
+	if mp == nil || it.Client.Session != s {
+		return nil
+	}
+	it.Host.DragMove(it.Client.Name, m)
 	return nil
 }

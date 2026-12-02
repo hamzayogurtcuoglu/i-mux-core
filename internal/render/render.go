@@ -190,6 +190,7 @@ func (r *Renderer) Compose(v *View, now time.Time) *Frame {
 	}
 	r.menu(f, v, sc, areaY)
 	r.status(f, v, lines)
+	r.drop(f, v)
 	r.popup(f, v)
 	switch {
 	case v.Popup != nil:
@@ -455,4 +456,32 @@ func (lt *linkTable) lookup(n uint32) (uri, id string, ok bool) {
 	}
 	k := lt.list[n-1]
 	return k[0], k[1], true
+}
+
+// Drop is a drop zone (E20): Sx by Sy cells at X, Y of the terminal, in Style's colours and
+// attributes over what is there; the text stays.
+type Drop struct {
+	X, Y, Sx, Sy int
+	Style        vt.Cell
+}
+
+// drop draws v's drop zone.
+func (r *Renderer) drop(f *Frame, v *View) {
+	d := v.Drop
+	if d == nil {
+		return
+	}
+	for y := max(d.Y, 0); y < d.Y+d.Sy && y < f.Sy; y++ {
+		line := f.Line(y)
+		for x := max(d.X, 0); x < d.X+d.Sx && x < f.Sx; x++ {
+			gc := &line[x]
+			if d.Style.Fg != vt.DefaultCell.Fg {
+				gc.Fg = v.theme(d.Style.Fg)
+			}
+			if d.Style.Bg != vt.DefaultCell.Bg {
+				gc.Bg = v.theme(d.Style.Bg)
+			}
+			gc.Attr |= d.Style.Attr
+		}
+	}
 }

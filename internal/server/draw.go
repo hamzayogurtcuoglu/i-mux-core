@@ -63,6 +63,7 @@ func (s *Server) view(c *attachedClient) *render.View {
 	if md := s.windowMenu(c); md != nil {
 		v.Menu = s.menuView(md)
 	}
+	v.Drop = s.dropView(c)
 	if c.popup != nil {
 		v.Popup = s.popupView(c)
 	}

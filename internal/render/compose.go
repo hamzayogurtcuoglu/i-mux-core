@@ -125,6 +125,9 @@ type View struct {
 	Popup *Popup
 	// Menu is the window's menu, drawn over its panes and borders, if any.
 	Menu *Menu
+	// Drop is the drop zone of a pane being dragged (E20), drawn over the panes and the
+	// status line, under a popup; nil with none.
+	Drop *Drop
 
 	Styles Styles
 	Mouse  bool // the session's mouse option (on by default in tmux 3.8)

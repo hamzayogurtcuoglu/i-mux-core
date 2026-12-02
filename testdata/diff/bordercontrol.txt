@@ -1,0 +1,30 @@
+# Ranges on pane border status lines (C12.4, E20): a press on a #[range=control|N] range of a
+# pane's pane-border-format is MouseDown1ControlN with mouse_pane that pane, a drag from it
+# MouseDrag1ControlN, and a press on the border elsewhere MouseDown1Border, as in tmux 3.8. The
+# format starts two cells into the line: %1's "AB" is at columns 43-44 and its "C" at 46.
+conf bordercontrol.conf
+size 80x24
+run new-session -d -s a 'exec cat' ; split-window -h -t a 'exec cat'
+client c 80x24
+type c '\x1b[<0;44;1M'
+type c '\x1b[<0;44;1m'
+wait '#{@n}' == 1
+run run-shell -d 0.4
+type c '\x1b[<0;47;1M'
+type c '\x1b[<0;47;1m'
+wait '#{@n}' == 2
+run run-shell -d 0.4
+type c '\x1b[<0;60;1M'
+type c '\x1b[<0;60;1m'
+wait '#{@n}' == 3
+run run-shell -d 0.4
+type c '\x1b[<0;4;1M'
+type c '\x1b[<0;4;1m'
+wait '#{@n}' == 4
+run run-shell -d 0.4
+type c '\x1b[<0;45;1M'
+type c '\x1b[<32;46;2M'
+type c '\x1b[<32;47;3M'
+type c '\x1b[<0;47;3m'
+wait '#{@n}' == 6
+run show -gv @log

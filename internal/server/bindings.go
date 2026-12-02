@@ -92,6 +92,9 @@ func (s *Server) dispatchKey(c *attachedClient, key keys.Key) { s.dispatch(c, ke
 // a mouse key's commands run from the pane under the mouse, and a mouse key that is not bound
 // goes to that pane.
 func (s *Server) dispatch(c *attachedClient, key keys.Key, m *target.Mouse) {
+	if m == nil && s.moveKey(c, key) {
+		return
+	}
 	sess := c.session
 	mask := keys.MaskKey | keys.MaskModifiers
 	prefix := keys.Key(sess.Options.GetNumber("prefix")) & mask

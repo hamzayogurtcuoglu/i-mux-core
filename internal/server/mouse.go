@@ -64,6 +64,8 @@ type mouseState struct {
 	// dragUpdate and dragRelease follow a drag a command started (copy mode, border resizing).
 	dragUpdate  func(c *attachedClient, m *target.Mouse)
 	dragRelease func(c *attachedClient, m *target.Mouse)
+	// move is the pane dragged by its title (move-pane -M, E20), nil when none is.
+	move *paneMove
 
 	double, triple bool // CLIENT_DOUBLECLICK and CLIENT_TRIPLECLICK
 	clickTimer     *time.Timer
@@ -324,6 +326,13 @@ func (s *Server) checkMouse(c *attachedClient, m *target.Mouse, double bool) key
 			m.W = w.ID
 		} else {
 			loc = mouseInPane(wp, px, py)
+			// A range of the pane's border status line is ControlN (tmux 3.8's
+			// window_pane_status_get_range): N is the range's argument.
+			if loc == keys.LocationBorder {
+				if r := s.borderRangeAt(c, wp, px, py); r != nil && r.Arg <= 9 {
+					loc = keys.LocationControl0 + int(r.Arg)
+				}
+			}
 			m.P = wp.ID
 			m.W = wp.Window.ID
 		}
