@@ -2244,6 +2244,53 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **Status:** done. `cli.Attach` (`internal/cli/stream.go`) behind `engine.Attach`; a line that
   would start a server finds none (`-N`), so nothing needs refusing by name.
 
+### [ ] C12.3 join-pane, move-pane and break-pane
+- **Goal:** the commands a pane's move needs, as tmux 3.8 runs them for tiled panes (E20).
+- **Details:**
+  - `join-pane` and `move-pane` (`-b -d -f -h -v -l size -s src -t dst`, the marked pane as the
+    default `-s`): the source pane moves beside the target as `split-window` would place a new
+    one; a source window left with no pane closes, as tmux's does.
+  - `break-pane` (`-a -b -d -n name -P -F format -s src -t dst`): the pane leaves for a new
+    window.
+  - tmux 3.8's floating-pane flags of `move-pane` and `break-pane` stay out, as floating panes do
+    (K6).
+- **Acceptance:** differential tests against the pinned tmux: joining left, right, above and
+  below, with `-l`, `-f` and `-d`; a source window that empties; a target in another session;
+  `break-pane` with `-n`, `-P -F` and `-d`; the errors (a pane joined to itself, joining a
+  window's only pane into the same window). Layout strings and outputs match tmux's.
+- **Depends on:** none.
+
+### [ ] C12.4 A pane dragged with the mouse to another place
+- **Goal:** panes moved by their title, as VS Code moves editor groups, for i-mux (E20; i-mux's
+  D141, its T134.1).
+- **Details:**
+  - `move-pane -M` on a tiled pane begins a drag, from a mouse binding only, as `resize-pane -M`
+    does. The server follows the motion reports itself: no command runs per motion.
+  - The drop zone is drawn in `pane-drop-style` over the pane under the pointer. It is the part
+    by the pane's nearest edge (left, right, top or bottom; a third of its width or height), or
+    its centre. Over a window of the status line, the zone is that window's range.
+  - The release on an edge's part runs `join-pane` beside that pane (`-h` or `-v`, `-b` for left
+    and top). On the centre it runs `swap-pane`; on a window, `join-pane` into it, beside its
+    active pane.
+  - Esc, a release over the dragged pane, or a release outside every pane and window cancels,
+    and nothing moves.
+  - `#{mouse_on_label}` is 1 when the press of a mouse binding was on a pane's border label
+    (`pane-border-status` top or bottom), else 0.
+  - `drop-target` is a pane flag, on by default. Off, the pane draws no zone and takes no drop.
+  - The default bindings stay tmux's (`M-MouseDrag1Border { move-pane -M }`). i-mux binds a drag
+    on a label itself.
+- **Acceptance:**
+  - Unit tests:
+    - A drag over each edge's part of a pane, and over its centre, draws the zone there. The
+      release gives the layout `join-pane` or `swap-pane` would.
+    - Over a status-line window, the pane moves there.
+    - Esc, a release on the dragged pane and a release outside each cancel.
+    - A pane with `drop-target off` takes no drop.
+    - `#{mouse_on_label}` is 1 on a label and 0 on a border elsewhere.
+  - An e2e scenario with a pty client drags a label onto another pane's left part.
+  - Linux, macOS and Windows CI (ConPTY reports drags).
+- **Depends on:** C12.3.
+
 ---
 
 ## Dependency overview
