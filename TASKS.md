@@ -2339,6 +2339,60 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **Acceptance:** differential tests: `-n`, `-P -F`, `-d`, `-a`/`-b`, another session.
 - **Depends on:** C12.3.
 
+### [ ] C12.6 A program's item dragged to another pane
+- **Goal:** a program drags one of its items (a file's tab, a row of a list) out of its pane onto
+  another pane, which shows the zone a pane's drag shows, and learns where the drag ended (E21;
+  i-mux's D144, its T135.4 and T135.5).
+- **Details:**
+  - `drag-item [-t target-pane] command`, a command of the engine's own: after tmux's table,
+    found by its full name only, so tmux's abbreviations and their messages stay tmux 3.8's.
+    `command` is a string or a `{ … }` block, parsed when `drag-item` runs, so an error in it
+    fails at once.
+  - It takes over the drag that an attached client's press in the target pane began (where the
+    press was, not where the pointer is now), in that pane's window; of several such clients,
+    the one whose last mouse event is the latest. It fails and changes nothing when no client
+    has such a drag (`no drag from pane %N`), or when the server follows that drag already (a
+    border's resize, a pane's move, copy mode, another `drag-item`: `drag from pane %N is
+    already followed`).
+  - The server then follows the drag as it follows `move-pane -M`'s (C12.4), with no command per
+    motion, and moves nothing itself. Over the source pane the program gets the reports as
+    `send -M` gives them, after the pointer left and came back too. Over another pane of the
+    window with `drag-drop` on, that pane's zone (C12.4's `dropAt`, in `pane-drop-style`), and
+    nothing reaches that pane. Elsewhere (a pane with `drag-drop off`, a border, the status line,
+    which is never a target for items, any pane but the source in a zoomed window) no zone and
+    nothing sent. The source's own `drag-drop` does not matter: i-mux's sidebars, which have it
+    off, are sources.
+  - A release over the source goes to the program as `send -M` gives it, and nothing runs.
+    Every other end runs `command` exactly once: a release on a zone, with `#{drop_pane}` (that
+    pane's id) and `#{drop_side}` (`left`, `right`, `top`, `bottom` or `centre`); a release
+    anywhere else, or a press or motion that ends the drag because its release was lost; Esc
+    (used up; the rest of the drag, to its release, reaches nothing); the source's window no
+    longer the client's (seen at the drag's next report); the client detaching. The drop
+    formats are empty for all but a zone. No `MouseDragEnd` key follows the drag.
+  - `command` runs for the client, with the source pane as its current target (`#{pane_id}`)
+    and the mouse event that ended the drag (the client's last one for Esc and a detach).
+    Nothing runs once the source pane is gone, or while the server exits.
+  - The contract knows `drag-item` as the engine's own, as it knows the engine's options, and
+    reads the commands in its `command`.
+- **Acceptance:**
+  - Unit tests on a server with an attached client, the fake TUI in mouse mode as the source:
+    - the reports over the source reach it exactly as `send -M` gives them, after the pointer
+      left and came back too; the release over it reaches it and runs nothing;
+    - a zone over another pane, and none over a pane with `drag-drop off`, a border or the
+      status line;
+    - a release on a zone runs `command` once, with the source as `#{pane_id}` and the right
+      `#{drop_pane}` and `#{drop_side}`, for each side and the centre;
+    - each cancel runs it once with the drop formats empty: a release on a border, on a pane
+      with `drag-drop off` and on the status line; Esc; another window shown; a detach;
+    - a zoomed window shows no zone; a source with `drag-drop off` starts a drag; nothing runs
+      once the source is gone;
+    - `drag-item`'s errors: no drag, a drag from another pane or over already, a drag the server
+      follows already, a command that does not parse.
+  - An e2e scenario: a PTY client's drag in one pane, `drag-item` from a command-line client, the
+    release on the other pane's right part.
+  - Linux, macOS and Windows CI.
+- **Depends on:** C12.4 only. It comes before C12.5, at the owner's request (i-mux's M135).
+
 ---
 
 ## Dependency overview
