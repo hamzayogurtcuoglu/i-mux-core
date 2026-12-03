@@ -54,6 +54,11 @@ func Find(name string) (*Spec, error) {
 		return nil, fmt.Errorf("ambiguous command: %s, could be: %s", name, strings.Join(names, ", "))
 	}
 	if found == nil {
+		for i := range engineTable {
+			if engineTable[i].Name == name {
+				return &engineTable[i], nil
+			}
+		}
 		return nil, fmt.Errorf("unknown command: %s", name)
 	}
 	return found, nil
@@ -294,6 +299,7 @@ var argTypes = map[string]func(a *Args, idx int) ArgType{
 	"display-panes":  func(*Args, int) ArgType { return ArgCommandsOrString },
 	"confirm-before": func(*Args, int) ArgType { return ArgCommandsOrString },
 	"command-prompt": func(*Args, int) ArgType { return ArgCommandsOrString },
+	"drag-item":      func(*Args, int) ArgType { return ArgCommandsOrString },
 	"display-menu": func(a *Args, idx int) ArgType {
 		// Menu items are a name, a key and a command; an empty name is a separator.
 		i := 0

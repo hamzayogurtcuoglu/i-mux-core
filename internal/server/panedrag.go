@@ -106,7 +106,7 @@ func (s *Server) moveDrag(c *attachedClient, m *target.Mouse) {
 		return
 	}
 	mv.seen = true
-	to := s.dropAt(c, mv.src, m.X, m.Y)
+	to := s.dropAt(c, mv.src, m.X, m.Y, false)
 	if to != mv.to {
 		mv.to = to
 		s.markDirty(c)
@@ -122,7 +122,7 @@ func (s *Server) moveDrop(c *attachedClient, m *target.Mouse) {
 		return
 	}
 	s.markDirty(c)
-	to := s.dropAt(c, mv.src, m.X, m.Y)
+	to := s.dropAt(c, mv.src, m.X, m.Y, false)
 	line := ""
 	switch to.kind {
 	case dropLeft:
@@ -164,20 +164,28 @@ func (s *Server) cancelMove(c *attachedClient) {
 	s.markDirty(c)
 }
 
-// moveKey is a key while a pane is dragged: Esc cancels the drag and is used up; any other key
-// is left to the bindings.
+// moveKey is a key while a pane or a program's item is dragged: Esc cancels the drag and is used
+// up; any other key is left to the bindings.
 func (s *Server) moveKey(c *attachedClient, key keys.Key) bool {
-	if c.mouse.move == nil || key&(keys.MaskKey|keys.MaskModifiers) != keys.Key(0x1b) {
+	if key&(keys.MaskKey|keys.MaskModifiers) != keys.Key(0x1b) {
 		return false
 	}
-	s.cancelMove(c)
+	switch d := c.mouse.item; {
+	case c.mouse.move != nil:
+		s.cancelMove(c)
+	case d != nil && !d.done:
+		s.itemEnd(c, d, drop{}, &c.mouse.last)
+	default:
+		return false
+	}
 	return true
 }
 
 // dropAt is the place under the terminal cell x, y for the dragged pane src: a window of the
 // status line other than src's, or a pane of the current window other than src with drag-drop
-// on, and the part of it by its nearest edge or its centre.
-func (s *Server) dropAt(c *attachedClient, src, x, y int) drop {
+// on, and the part of it by its nearest edge or its centre. A zoomed window has no pane to drop
+// on, and for a program's item (E21) the status line is no place either.
+func (s *Server) dropAt(c *attachedClient, src, x, y int, item bool) drop {
 	sess := c.session
 	if sess == nil || sess.Current == nil {
 		return drop{}
@@ -191,7 +199,7 @@ func (s *Server) dropAt(c *attachedClient, src, x, y int) drop {
 	at := s.statusAt(c)
 	if at != -1 && y >= at && y < at+lines {
 		line := y - at
-		if line >= len(c.statusLines) {
+		if item || line >= len(c.statusLines) {
 			return drop{}
 		}
 		r := c.statusLines[line].RangeAt(x)
@@ -204,7 +212,7 @@ func (s *Server) dropAt(c *attachedClient, src, x, y int) drop {
 		}
 		return drop{kind: dropWindow, pane: wl.Window.Active.ID, window: wl.Window.ID, zone: rectCells{r.Start, y, r.End - r.Start, 1}}
 	}
-	if sp.Window != w {
+	if sp.Window != w || w.Zoomed() {
 		return drop{}
 	}
 	// The window position under the cell, as checkMouse finds it.
@@ -270,10 +278,17 @@ func (s *Server) dropAt(c *attachedClient, src, x, y int) drop {
 	return drop{kind: kind, pane: p.ID, zone: z}
 }
 
-// dropView is the drop zone the client shows while it drags a pane, nil with none.
+// dropView is the drop zone the client shows while it drags a pane or a program's item, nil with
+// none. An item's is found again for each frame, so it follows a layout that changed under it.
 func (s *Server) dropView(c *attachedClient) *render.Drop {
-	mv := c.mouse.move
-	if mv == nil || !mv.seen || mv.to.kind == dropNone {
+	var to drop
+	switch mv, d := c.mouse.move, c.mouse.item; {
+	case mv != nil && mv.seen:
+		to = mv.to
+	case d != nil && !d.done:
+		to = s.dropAt(c, d.src, d.x, d.y, true)
+	}
+	if to.kind == dropNone {
 		return nil
 	}
 	w := c.session.Current.Window
@@ -290,6 +305,6 @@ func (s *Server) dropView(c *attachedClient) *render.Drop {
 	if sy.Parse(vt.DefaultCell, ctx.Expand(w.Options.GetString("pane-drop-style"))) == nil {
 		sy.Add(&gc)
 	}
-	z := mv.to.zone
+	z := to.zone
 	return &render.Drop{X: z.x, Y: z.y, Sx: z.w, Sy: z.h, Style: gc}
 }

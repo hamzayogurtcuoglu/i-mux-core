@@ -38,6 +38,7 @@ type fakeHost struct {
 	switched  []string // SwitchClient: "client session"
 	tables    []string // SetKeyTable: "client table"
 	refreshed []string // RefreshClient: "client statusOnly"
+	dragged   []string // DragItem: "%id command"
 }
 
 func newFakeHost() *fakeHost { return &fakeHost{tree: model.NewTree()} }
@@ -62,6 +63,11 @@ func (h *fakeHost) PaneKey(p *model.Pane, k keys.Key) bool {
 
 func (h *fakeHost) DragResize(string, *tgt.Mouse) {}
 func (h *fakeHost) DragMove(string, *tgt.Mouse)   {}
+func (h *fakeHost) DragItem(p *model.Pane, list *List) error {
+	h.dragged = append(h.dragged, fmt.Sprintf("%%%d %s", p.ID, list.Print()))
+	return nil
+}
+
 func (h *fakeHost) CloseWindow(w *model.Window) {
 	if len(w.Panes) == 0 {
 		h.tree.RemoveWindow(w)
@@ -396,5 +402,39 @@ func TestTemplateReplace(t *testing.T) {
 		if got := templateReplace(tt.template, tt.s, tt.idx); got != tt.want {
 			t.Errorf("templateReplace(%q, %q, %d) = %q, want %q", tt.template, tt.s, tt.idx, got, tt.want)
 		}
+	}
+}
+
+// drag-item (E21) hands the target pane and its command, a string or a { … } block, to the
+// server, parsed at once: a command that does not parse fails, and nothing is handed over.
+func TestDragItem(t *testing.T) {
+	h := newFakeHost()
+	if r := run(h, "new-session", "-d", "-s", "a", "cat"); r.Failed {
+		t.Fatal(r.Stderr)
+	}
+	inside := &Client{Cwd: testCwd, Env: map[string]string{"TMUX_PANE": "%0"}}
+	if r := Run(h, inside, [][]string{{"drag-item", "run-shell -b 'x #{drop_side}'"}}); r.Failed {
+		t.Fatal(r.Stderr)
+	}
+	if causes := RunConfig(h, "/d.conf", "drag-item -t %0 { set -gF @x '#{drop_pane}' }\n", cmdlang.Options{}); causes != nil {
+		t.Fatal(causes)
+	}
+	want := []string{`%0 run-shell -b "x #{drop_side}"`, `%0 set-option -Fg @x "#{drop_pane}"`}
+	if !slices.Equal(h.dragged, want) {
+		t.Fatalf("handed over %q, want %q", h.dragged, want)
+	}
+	for _, c := range []struct{ cmd, err string }{
+		{"if -F 1 {", "syntax error"},
+		{"bogus", "unknown command: bogus"},
+	} {
+		if r := run(h, "drag-item", "-t", "%0", c.cmd); !r.Failed || !strings.Contains(r.Stderr, c.err) {
+			t.Errorf("drag-item %q: %+v, want the error %q", c.cmd, r, c.err)
+		}
+	}
+	if r := run(h, "drag-item", "-t", "%9", "set -g @x 1"); !r.Failed || r.Stderr != "can't find pane: %9\n" {
+		t.Errorf("drag-item -t %%9: %+v", r)
+	}
+	if len(h.dragged) != 2 {
+		t.Errorf("a failing drag-item handed over %q", h.dragged[2:])
 	}
 }

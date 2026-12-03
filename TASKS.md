@@ -2339,7 +2339,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **Acceptance:** differential tests: `-n`, `-P -F`, `-d`, `-a`/`-b`, another session.
 - **Depends on:** C12.3.
 
-### [ ] C12.6 A program's item dragged to another pane
+### [x] C12.6 A program's item dragged to another pane
 - **Goal:** a program drags one of its items (a file's tab, a row of a list) out of its pane onto
   another pane, which shows the zone a pane's drag shows, and learns where the drag ended (E21;
   i-mux's D144, its T135.4 and T135.5).
@@ -2392,6 +2392,21 @@ i-mux's `make ci` must pass with tmux exactly as before.
     release on the other pane's right part.
   - Linux, macOS and Windows CI.
 - **Depends on:** C12.4 only. It comes before C12.5, at the owner's request (i-mux's M135).
+- **Status:** done, ahead of C12.5. `drag-item` is `commands.engineTable`'s first command (`Find`
+  takes it by its full name, after tmux's table), its command parsed by `commandsArg` and handed to
+  `Host.DragItem`. `internal/server/itemdrag.go`: `checkMouse` keeps the pane a drag's press was in
+  (`pressPane`) and the count of each client's latest report (`seq`); `DragItem` takes the drag over
+  with `itemDragged` and `itemDropped` as its `dragUpdate` and `dragRelease`; the zone is C12.4's
+  `dropAt` (no status line for an item; no pane in a zoomed window, for a pane's drag too when its
+  window is zoomed during it: `TestPaneDragZoomedWhileDragged`) drawn by `dropView`; `itemEnd` runs
+  the command with `RunListFormats`; Esc in `moveKey`; a client's end in `endClient` and when its
+  connection drops. The contract's `engineCommands`. Tests: `TestItemDragReachesTheSource`,
+  `TestItemDragDrops` (four sides and the centre), `TestItemDragZones`, `TestItemDragCancels` (a
+  border, `drag-drop off`, the status line, a zoomed window, lost releases, another window, Esc, a
+  detach), `TestItemDragFromADragDropOffPane`, `TestItemDragSourceGone`, `TestDragItemErrors`,
+  `TestDragItemLatestClient`, five times in a row under the race detector; `TestFind`, `TestParse`
+  and `TestDragItem` in `internal/commands`; `TestLookupCommand` and `TestExtractEngineCommand` in
+  the contract; e2e `TestDragItemOntoAPane` in a PTY client.
 
 ---
 

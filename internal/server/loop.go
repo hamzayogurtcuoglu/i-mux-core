@@ -92,6 +92,8 @@ type Server struct {
 	attached []*attachedClient // the attached ones, in the order they attached
 	held     bool              // HoldForClient, until the first client
 	killed   bool              // kill-server
+	// mouseSeq counts the clients' mouse reports: which client's is the latest (drag-item).
+	mouseSeq uint64
 
 	connMu sync.Mutex
 	conns  map[net.Conn]struct{}

@@ -308,7 +308,7 @@ func (r *Report) addCommand(args []cmdlang.Arg, depth int) {
 			}
 			return
 		}
-	case "confirm-before":
+	case "confirm-before", "drag-item":
 		for _, a := range restArgs {
 			r.addCommands(a, depth+1)
 		}

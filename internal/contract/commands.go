@@ -7,7 +7,8 @@ type commandSpec struct {
 	Name, Alias, Flags string
 }
 
-// lookupCommand finds a command by name, alias or unique prefix, as tmux does.
+// lookupCommand finds a command by name, alias or unique prefix, as tmux does, then one of the
+// engine's own by its full name.
 func lookupCommand(name string) (commandSpec, bool) {
 	var found []commandSpec
 	for _, c := range tmuxCommands {
@@ -20,6 +21,13 @@ func lookupCommand(name string) (commandSpec, bool) {
 	}
 	if len(found) == 1 {
 		return found[0], true
+	}
+	if len(found) == 0 {
+		for _, c := range engineCommands {
+			if c.Name == name {
+				return c, true
+			}
+		}
 	}
 	return commandSpec{}, false
 }

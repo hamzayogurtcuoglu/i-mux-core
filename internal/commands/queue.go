@@ -258,9 +258,15 @@ func (it *Item) setCode(code int) {
 // the current target: what a key binding runs, with the key's mouse event m if any. done gets
 // its output and errors, which tmux shows on the client's message line.
 func RunList(h Host, c *Client, list *List, st *target.State, m *target.Mouse, done func(Result)) {
+	RunListFormats(h, c, list, st, m, nil, done)
+}
+
+// RunListFormats is RunList with formats added to every format its commands expand, as a
+// hook's #{hook_*} are: a program's drag's #{drop_pane} and #{drop_side} (E21).
+func RunListFormats(h Host, c *Client, list *List, st *target.State, m *target.Mouse, formats map[string]string, done func(Result)) {
 	cur := *st
 	rs := newRun(h, c, &cur)
-	rs.mouse = m
+	rs.mouse, rs.formats = m, formats
 	rs.start(list, done)
 }
 

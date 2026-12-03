@@ -186,6 +186,25 @@ func TestPaneDragNotStarted(t *testing.T) {
 	w.release(10, 5)
 }
 
+// A window zoomed while a pane is dragged has no pane to drop on: the zone goes at the next
+// motion, and a release where the other pane was moves nothing.
+func TestPaneDragZoomedWhileDragged(t *testing.T) {
+	w := newDragWorld(t)
+	w.grab(2, 5)
+	w.waitZone(t, "0,1 15x9")
+	w.run(t, "resize-pane", "-Z", "-t", "%1")
+	w.drag(3, 5)
+	w.waitZone(t, "none")
+	w.release(3, 5)
+	w.keysHandled(t)
+	// A join or a swap would have unzoomed the window.
+	if z := strings.TrimSpace(w.ask(t, "display-message", "-p", "-t", "a", "#{window_zoomed_flag}")); z != "1" {
+		t.Fatalf("window_zoomed_flag %q after the release: a pane moved", z)
+	}
+	w.run(t, "resize-pane", "-Z", "-t", "%1")
+	w.waitPanes(t, "%0:0,1 %1:31,1")
+}
+
 // Dropped on a window of the status line, a pane joins it to the right of its active pane, and
 // that window is current; a window's only pane leaves its window, which closes.
 func TestPaneDragToWindow(t *testing.T) {

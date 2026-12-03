@@ -61,11 +61,20 @@ type mouseState struct {
 	dragStatus   bool
 	dragX, dragY int
 	lastPane     int // the pane the drag started in, -1 for none
+	// pressPane is the pane the drag's press was in, in the pane's own cells (not on its
+	// border or title), -1 for none: the drag drag-item takes over (E21).
+	pressPane int
 	// dragUpdate and dragRelease follow a drag a command started (copy mode, border resizing).
 	dragUpdate  func(c *attachedClient, m *target.Mouse)
 	dragRelease func(c *attachedClient, m *target.Mouse)
 	// move is the pane dragged by its title (move-pane -M, E20), nil when none is.
 	move *paneMove
+	// item is a program's item dragged out of its pane (drag-item, E21), nil when none is.
+	item *itemDrag
+	// last is the client's last mouse event that made a key, and seq the place of its latest
+	// mouse report in the server's count of them.
+	last target.Mouse
+	seq  uint64
 
 	double, triple bool // CLIENT_DOUBLECLICK and CLIENT_TRIPLECLICK
 	clickTimer     *time.Timer
@@ -366,7 +375,13 @@ func (s *Server) checkMouse(c *attachedClient, m *target.Mouse, double bool) key
 		// The drag ends with MouseDragEnd for the button that started it.
 		typ = keys.TypeMouseDragEnd
 		ms.dragFlag = 0
-		ms.lastPane = -1
+		ms.lastPane, ms.pressPane = -1, -1
+		// A program's item drag (E21) uses its end up: its program had the release, or its
+		// command ran.
+		if ms.item != nil {
+			ms.item = nil
+			return keys.Unknown
+		}
 	}
 
 	if typ == keys.TypeMouseMove && loc == keys.LocationPane {
@@ -384,6 +399,12 @@ func (s *Server) checkMouse(c *attachedClient, m *target.Mouse, double bool) key
 				ms.dragX, ms.dragY = x, y
 			} else {
 				ms.dragX, ms.dragY = px, py
+			}
+			// The drag starts where the press was (the report before this one): in a pane's
+			// own cells, that pane is the one drag-item takes the drag from.
+			ms.pressPane = -1
+			if wp != nil && loc == keys.LocationPane {
+				ms.pressPane = wp.ID
 			}
 		}
 		ms.dragFlag = b&mouseMaskBtns + 1
@@ -496,11 +517,14 @@ func (s *Server) focusFollowsMouse(w *model.Window, p *model.Pane) {
 // mouseKey is server_client_key_callback for a mouse report: the key it makes runs its
 // binding, with the event, from the pane under the mouse.
 func (s *Server) mouseKey(c *attachedClient, m *target.Mouse, double bool) {
+	s.mouseSeq++
+	c.mouse.seq = s.mouseSeq
 	key := s.checkMouse(c, m, double)
 	if key == keys.Unknown {
 		return
 	}
 	m.Valid, m.Key = true, key
+	c.mouse.last = *m
 	if key&keys.MaskKey == keys.Dragging {
 		if c.mouse.dragUpdate != nil {
 			c.mouse.dragUpdate(c, m)

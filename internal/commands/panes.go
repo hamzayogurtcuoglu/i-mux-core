@@ -843,3 +843,21 @@ func movePaneMouse(it *Item) error {
 	it.Host.DragMove(it.Client.Name, m)
 	return nil
 }
+
+// dragItem is drag-item, a command of the engine's own (E21, C12.6): the server follows the
+// drag that a client's press in the target pane began, and runs command, parsed now so that an
+// error fails at once, when that drag ends anywhere but over the pane.
+func dragItem(it *Item) error {
+	st, err := it.findFlag('t', target.Pane, 0)
+	if err != nil {
+		return err
+	}
+	list, err := it.commandsArg(0, false, st)
+	if err != nil {
+		return err
+	}
+	if list == nil {
+		list = &List{}
+	}
+	return it.Host.DragItem(st.P, list)
+}

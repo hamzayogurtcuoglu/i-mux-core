@@ -624,3 +624,39 @@ func TestDragPaneByTitle(t *testing.T) {
 		t.Fatalf("active after the drop: %q, want %%1", got)
 	}
 }
+
+// TestDragItemOntoAPane (E21, C12.6): a drag in a pane, handed to the engine by drag-item from a
+// command-line client as the pane's program runs it, released on the other pane's right part:
+// the command runs from the source pane, with the pane and the side it was dropped on.
+func TestDragItemOntoAPane(t *testing.T) {
+	w := newWorld(t)
+	w.config(
+		"set -g mouse on",
+		"set -g status off",
+		// cat asks for no mouse: the drag goes on as a program's, not as copy mode's.
+		"bind -n MouseDrag1Pane { send -M }",
+	)
+	w.ok("new-session", "-d", "-s", "a", "-x", "80", "-y", "24", "exec cat")
+	w.ok("split-window", "-h", "-t", "a", "exec cat")
+	c := w.attach(80, 24)
+	c.waitMouse()
+	// A press in %0 and a drag there, as one of its program's items is dragged.
+	c.typ("\x1b[<0;10;12M")
+	c.typ("\x1b[<32;11;12M")
+	// Until the server has the drag, drag-item finds none.
+	deadline := time.Now().Add(difftest.WaitTimeout)
+	for {
+		r := w.run("drag-item", "-t", "%0", "set -gF @drop '#{pane_id} #{drop_pane} #{drop_side}'")
+		if r.Code == 0 {
+			break
+		}
+		if !strings.Contains(r.Stderr, "no drag from pane %0") || time.Now().After(deadline) {
+			t.Fatalf("drag-item: exit %d, stderr %q", r.Code, r.Stderr)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// %1 is at columns 42-80 (1-based): its right part.
+	c.typ("\x1b[<32;78;12M")
+	c.typ("\x1b[<0;78;12m")
+	w.waitFormat("", "#{@drop}", "%0 %1 right")
+}

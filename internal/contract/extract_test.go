@@ -186,6 +186,31 @@ func TestLookupCommand(t *testing.T) {
 	if _, ok := lookupCommand("list"); ok {
 		t.Error(`"list" is ambiguous`)
 	}
+	// The engine's own commands (E21) by their full name only, as the engine finds them.
+	if c, ok := lookupCommand("drag-item"); !ok || c.Name != "drag-item" {
+		t.Errorf(`lookupCommand("drag-item") = %q, %v`, c.Name, ok)
+	}
+	if _, ok := lookupCommand("drag"); ok {
+		t.Error(`"drag" found a command`)
+	}
+}
+
+// An engine's own command i-mux runs is known, with its flags and the commands it runs.
+func TestExtractEngineCommand(t *testing.T) {
+	dir := writeRecord(t, []Call{
+		{Argv: []string{"-L", "imux", "-u", "drag-item", "-t", "%1", `run-shell -b '["imux", "__drop", "#{drop_pane}", "#{drop_side}"]'`}, Caller: "imux"},
+	})
+	rec, err := ExtractDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rec.Imux
+	if !r.Commands["drag-item"]["-t"] || !r.Commands["run-shell"]["-b"] || len(r.Unknown) != 0 {
+		t.Errorf("commands %v, unknown %q", r.Commands, r.Unknown.Sorted())
+	}
+	if !r.Variables["drop_pane"] || !r.Variables["drop_side"] {
+		t.Errorf("variables %q", r.Variables.Sorted())
+	}
 }
 
 func TestParseFlags(t *testing.T) {

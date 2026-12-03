@@ -93,7 +93,7 @@ func (s *Server) attach(hello *ipc.Hello, sess *model.Session, queue *ipc.Queue)
 		name: hello.TTYName, session: sess, queue: queue, activity: now, created: now,
 		pid: hello.Pid, termName: termName, env: hello.Env,
 	}
-	c.mouse.lastPane = -1
+	c.mouse.lastPane, c.mouse.pressPane = -1, -1
 	c.draw.r = render.New()
 	// tty_term_create: the server's terminal-features and terminal-overrides.
 	o := termout.Options{
@@ -157,6 +157,10 @@ func (s *Server) send(c *attachedClient) {
 // server_client_detach and the exit messages); its connection then closes.
 func (s *Server) endClient(c *attachedClient, t ipc.Type, reason string, code int) {
 	if c.gone {
+		return
+	}
+	// A program's item drag ends with the client; its command may have ended the client.
+	if s.itemClientGone(c); c.gone {
 		return
 	}
 	if c.repeatTimer != nil {
@@ -253,7 +257,7 @@ func (s *Server) serveAttached(conn net.Conn, r *ipc.Reader, c *attachedClient) 
 	}
 	// The client went away (or its connection was closed after it was told to go).
 	s.post(func() {
-		if !c.gone {
+		if s.itemClientGone(c); !c.gone {
 			c.gone = true
 			c.queue.Close()
 			s.removeAttached(c)

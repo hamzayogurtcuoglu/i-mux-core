@@ -20,6 +20,11 @@ func TestFind(t *testing.T) {
 		{"nosuch", "", "unknown command: nosuch"},
 		{"ne", "", "ambiguous command: ne, could be: new-pane, new-session, new-window, next-layout, next-window"},
 		{"kill-s", "", "ambiguous command: kill-s, could be: kill-server, kill-session"},
+		// The engine's own drag-item (E21) is found by its full name only: tmux's abbreviations
+		// and messages stay tmux 3.8's.
+		{"drag-item", "drag-item", ""},
+		{"drag", "", "unknown command: drag"},
+		{"d", "", "ambiguous command: d, could be: delete-buffer, detach-client, display-menu, display-message, display-popup, display-panes"},
 	} {
 		got, err := Find(tc.name)
 		switch {
@@ -78,6 +83,8 @@ func TestParse(t *testing.T) {
 		{[]string{"rename-session"}, "command rename-session: too few arguments (need at least 1)"},
 		{[]string{"has", "-%"}, "command has-session: invalid flag -%"},
 		{[]string{"has", "-?"}, "usage: has-session [-t target-session]"},
+		{[]string{"drag-item", "-?"}, "usage: drag-item [-t target-pane] command"},
+		{[]string{"drag-item", "-t", "%0"}, "command drag-item: too few arguments (need at least 1)"},
 		{nil, "no command"},
 	} {
 		if _, err := Parse(tc.words); err == nil || err.Error() != tc.err {

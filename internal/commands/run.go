@@ -53,6 +53,9 @@ type Host interface {
 	// DragMove is move-pane -M: the client's drag of a pane's title moves that pane where the
 	// drag is released (E20).
 	DragMove(client string, m *target.Mouse)
+	// DragItem is drag-item (E21): the server follows the drag that a client's press in p
+	// began, and runs list when it ends anywhere but over p.
+	DragItem(p *model.Pane, list *List) error
 	// OptionChanged tells the server an option was set, to apply and redraw what depends on
 	// it (tmux's options_push_changes).
 	OptionChanged(name string)
@@ -314,6 +317,7 @@ func buildImplemented() {
 		"swap-pane":           swapPane,
 		"join-pane":           joinPane(false),
 		"move-pane":           joinPane(true),
+		"drag-item":           dragItem,
 		"respawn-pane":        respawnPane,
 		"resize-pane":         resizePane,
 		"resize-window":       resizeWindow,
