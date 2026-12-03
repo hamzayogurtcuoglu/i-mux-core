@@ -2408,6 +2408,66 @@ i-mux's `make ci` must pass with tmux exactly as before.
   and `TestDragItem` in `internal/commands`; `TestLookupCommand` and `TestExtractEngineCommand` in
   the contract; e2e `TestDragItemOntoAPane` in a PTY client.
 
+### [ ] C12.7 A pane over the status line
+- **Goal:** i-mux's side bar reaches the top of the screen beside the tab bar, as an editor's side
+  bar does beside its tabs (E22; i-mux's D147, its T137.1). What i-mux needs first, at the owner's
+  request; the refinements are C12.8's.
+- **Details:**
+  - `pane-over-status`, a window and pane flag of the engine's own, off by default: after tmux's
+    table, listed by `show-options` only when on, known to the contract.
+  - It acts on a visible tiled pane whose cell touches the window's top edge and is narrower than
+    the window (so never a zoomed pane, nor a window's only pane). Such a pane takes its
+    `pane-border-status top` line and, with `status-position top`, the `status` lines above its
+    columns; a `pane-border-status bottom` line stays.
+  - Its screen is that much taller: its PTY and terminal, `pane_top` (minus the top status lines;
+    0 with the status line at the bottom or off) and `pane_height`; `pane_bottom` stays and
+    `pane_at_top` is 1. The PTY is resized when its rows change: the option, `status`,
+    `status-position`, `pane-border-status`, a zoom, the layout, the window's size.
+  - Drawn after the status lines: the pane's rows over them, and its side borders running up to
+    the client's top in the style of the border cell under them, joining the neighbours' border
+    status lines on the window's first row (`├`, `┤`).
+  - The mouse over those rows is the pane's: on its columns, `…Pane` keys and `send -M` at the
+    pane's own coordinates (presses, the wheel, drags, motion for a program that asked for 1003);
+    on its side borders, `Border` keys.
+  - While a message or the command prompt shows, the status rows are the status line's: drawn and
+    clicked as such, with no resize.
+- **Acceptance:**
+  - Unit tests on a server with an attached client whose output is played into a terminal, the
+    fake TUI in the panes, an 80×24 client with the status line at the top and a 43-column
+    sidebar:
+    - the screen row by row (the sidebar's first row on the client's first, its border up to it,
+      `├` where the other pane's border status line starts), and with the option off the screen as
+      before;
+    - the PTY's size as the program sees it, `pane_top`, `pane_height`, `pane_bottom` and
+      `pane_at_top`, with the status line at the top and at the bottom;
+    - a click, the wheel, a drag and 1003 motion on the client's first row reaching the sidebar's
+      program at its own coordinates; `Border` on its border column;
+    - a message and the prompt on the status line over the sidebar.
+  - With the option off, every difftest against tmux 3.8 passes.
+- **Depends on:** none.
+
+### [ ] C12.8 A pane over the status line: the rest
+- **Goal:** what C12.7 left for later, so that every surface agrees with the pane's rows (E22).
+- **Details:**
+  - The layout and what walks it keep the tiled geometry: the panes `{up-of}`, `{down-of}` and
+    the like name, `resize-pane -y`, `split-window -l` and `join-pane -l` percentages, indicator
+    arrows; `swap-window` between sessions whose status lines differ moves the pane's rows.
+  - A client that cannot show the rows (it shows the window from below its top, or is too small
+    for its status lines) shows the status line whole, and its mouse there is the status line's.
+  - Over those rows, `mouse_status_line` and `mouse_status_range` are empty, a press starts a
+    drag `drag-item` can take over, and drop zones (`dropAt`) cover the pane's rows there.
+  - A wide character of the status line that the pane cuts is blanked; the status lines are
+    written whole without the pane's columns.
+- **Acceptance:**
+  - Unit tests: two status lines; a pane that is not at the left edge; `{up-of}`, `{down-of}`,
+    `resize-pane -y` and `split-window -l` as with the option off; a scrolled and a too small
+    client; the mouse formats; `drag-item` and a drop zone from those rows; a wide character at
+    the pane's edge; the status line's part written whole.
+  - Render tests: the junctions and indicator arrows, the cursor on those rows.
+  - An e2e scenario in a PTY client: the first rows, and a click on the first row reaching the
+    pane's program.
+- **Depends on:** C12.7.
+
 ---
 
 ## Dependency overview
