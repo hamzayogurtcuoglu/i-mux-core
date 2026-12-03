@@ -147,6 +147,7 @@ func New(o Options) *Server {
 	s.started = o.Now()
 	s.tree.Resized = s.paneResized
 	s.tree.ActiveChanged = s.activeChanged
+	s.tree.WindowChanged = s.windowChanged
 	s.startOptions()
 	// tmux's default key bindings (task C3.8), before any config file changes them.
 	commands.LoadDefaultKeyBindings(s)
@@ -525,11 +526,7 @@ func (s *Server) Respawn(p *model.Pane, spec pty.Spec) error {
 // RemovePane takes a pane out (in the loop), killing its program, and its window and session
 // when they are left empty. The server ends when no session is left.
 func (s *Server) RemovePane(p *model.Pane) {
-	if _, ok := s.panes[p]; ok {
-		_ = p.Proc.Kill()
-		_ = p.Proc.Close()
-		delete(s.panes, p)
-	}
+	s.stopPane(p)
 	w := p.Window
 	if s.tree.RemovePane(p) {
 		sess := w.Session()
@@ -540,6 +537,15 @@ func (s *Server) RemovePane(p *model.Pane) {
 	}
 	s.redrawAll()
 	s.checkExit()
+}
+
+// stopPane kills a pane's program, which the loop no longer reads.
+func (s *Server) stopPane(p *model.Pane) {
+	if _, ok := s.panes[p]; ok {
+		_ = p.Proc.Kill()
+		_ = p.Proc.Close()
+		delete(s.panes, p)
+	}
 }
 
 // CloseWindow takes out a window its last pane left (join-pane's source), and its session if

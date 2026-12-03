@@ -274,46 +274,56 @@ func (s *Server) pasteBracket(p *model.Pane, seq string) {
 	}
 }
 
-// updateFocus is window_update_focus: the active pane of w is focused when a focused client
-// shows it, and a pane that asked for focus reports (1004) is told when that changes.
+// updateFocus is window_update_focus for every pane of w, not its active pane alone: a pane that
+// is no longer active loses its focus here too (window_set_active_pane's old pane).
 func (s *Server) updateFocus(w *model.Window) {
 	if w == nil || w.Active == nil {
 		return
 	}
-	// A window showing a menu has no focused pane.
-	_, hasMenu := s.menus[w]
 	for _, p := range w.Panes {
-		st := s.panes[p]
-		if st == nil || p.Dead || p.Term == nil {
-			continue
-		}
-		focused := false
-		if p == w.Active && !hasMenu {
-			for _, c := range s.attached {
-				// A client showing an overlay does not give the pane its focus.
-				if !c.gone && c.in.focused && c.window() == w && c.popup == nil {
-					focused = true
-					break
-				}
+		s.updatePaneFocus(p)
+	}
+}
+
+// updatePaneFocus is window_pane_update_focus: p is focused when it is its window's active
+// pane and a focused client shows that window, and a pane that asked for focus reports (1004)
+// is told when that changes.
+func (s *Server) updatePaneFocus(p *model.Pane) {
+	if p == nil {
+		return
+	}
+	st := s.panes[p]
+	if st == nil || p.Dead || p.Term == nil {
+		return
+	}
+	w := p.Window
+	focused := false
+	// A window showing a menu has no focused pane.
+	if _, hasMenu := s.menus[w]; p == w.Active && !hasMenu {
+		for _, c := range s.attached {
+			// A client showing an overlay does not give the pane its focus.
+			if !c.gone && c.in.focused && c.window() == w && c.popup == nil {
+				focused = true
+				break
 			}
 		}
-		if focused == st.focused {
-			continue
-		}
-		st.focused = focused
-		p.Mu.Lock()
-		on := p.Term.Screen.Mode&vt.ModeFocusOn != 0
-		p.Mu.Unlock()
-		name := "pane-focus-out"
-		seq := "\033[O"
-		if focused {
-			name, seq = "pane-focus-in", "\033[I"
-		}
-		if on {
-			s.writeProc(p.Proc, []byte(seq))
-		}
-		s.firePane(name, p)
 	}
+	if focused == st.focused {
+		return
+	}
+	st.focused = focused
+	p.Mu.Lock()
+	on := p.Term.Screen.Mode&vt.ModeFocusOn != 0
+	p.Mu.Unlock()
+	name := "pane-focus-out"
+	seq := "\033[O"
+	if focused {
+		name, seq = "pane-focus-in", "\033[I"
+	}
+	if on {
+		s.writeProc(p.Proc, []byte(seq))
+	}
+	s.firePane(name, p)
 }
 
 // reportTheme is server_client_report_theme: the terminal said it is light or dark.

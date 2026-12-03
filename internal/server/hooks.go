@@ -76,6 +76,37 @@ func (s *Server) activeChanged(w *model.Window, p, old *model.Pane) {
 	s.fireEvent(ev)
 }
 
+// windowChanged is the end of session_set_current: with focus-events on, the focus of the old
+// window's active pane, then of the new one's, follows (window_update_focus looks at a
+// window's active pane alone), then session-window-changed fires, the new window its target.
+func (s *Server) windowChanged(sess *model.Session, wl, old *model.Winlink) {
+	if s.tree.Options.Server.GetNumber("focus-events") != 0 {
+		if old != nil {
+			s.updatePaneFocus(old.Window.Active)
+		}
+		s.updatePaneFocus(wl.Window.Active)
+	}
+	w := wl.Window
+	ev := commands.Event{
+		Name:   "session-window-changed",
+		Target: target.State{S: sess, WL: wl, Idx: wl.Index, W: w, P: w.Active},
+		Items: map[string]string{
+			"session":          "$" + strconv.Itoa(sess.ID),
+			"window":           "@" + strconv.Itoa(w.ID),
+			"new_window":       "@" + strconv.Itoa(w.ID),
+			"window_index":     strconv.Itoa(wl.Index),
+			"new_window_index": strconv.Itoa(wl.Index),
+		},
+		Names: map[string]string{"session": sess.Name, "window": w.Name, "new_window": w.Name},
+	}
+	if old != nil {
+		ev.Items["old_window"] = "@" + strconv.Itoa(old.Window.ID)
+		ev.Names["old_window"] = old.Window.Name
+		ev.Items["old_window_index"] = strconv.Itoa(old.Index)
+	}
+	s.fireEvent(ev)
+}
+
 // firePaneExit is server_fire_pane_exit: pane-died or pane-exited, with how the program
 // ended.
 func (s *Server) firePaneExit(name string, p *model.Pane, status pty.ExitStatus) {

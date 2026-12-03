@@ -134,7 +134,9 @@ func newSession(it *Item) error {
 	}
 	// default_window_size from the attaching client: its cell's size in pixels.
 	wl.Window.SetPixels(xpixel, ypixel)
-	s.SelectWindow(wl)
+	// A session's first window is current from the start (spawn_window sets curw), so no
+	// window change fires.
+	s.Current = wl
 	w := wl.Window
 	argv := it.commandArgv(s)
 	if hasName {

@@ -460,6 +460,32 @@ Checked against tmux 3.8 in `testdata/diff/hooks.txt` (C3.9):
   and for an `after-` hook `hook_arguments`, `hook_argument_N` and `hook_flag_X`.
 - **Order of a pane change.** With `focus-events` on: `pane-focus-out` of the old pane,
   `pane-focus-in` of the new, then `window-pane-changed`.
+- **Order of a window change** (`testdata/diff/windowfocus.txt`). As tmux 3.8's
+  `session_set_current`, whatever makes another window a session's current one
+  (`select-window`, `next-window`, `previous-window`, `new-window` without `-d`,
+  `switch-client` and `attach-session` to a window, a click or the wheel on the status line's
+  windows, `swap-window -d`, `join-pane` and `move-pane` without `-d`, and the current window
+  going: `kill-window`, `kill-pane` of its last pane, its last pane's program ending,
+  `join-pane -d` emptying it) fires, with `focus-events` on, `pane-focus-out` of the old
+  window's active pane, then `pane-focus-in` of the new window's (a program that asked for
+  focus reports reads `\e[O` and `\e[I`), then `session-window-changed`. Its target is the new
+  window; it gives `hook_session`, `hook_window`, `hook_new_window` and `hook_old_window`
+  (each with its `_name`), `hook_window_index`, `hook_new_window_index` and
+  `hook_old_window_index`. With `focus-events` off, `session-window-changed` alone; nothing
+  when the window is current already. Until 2026-12-03 the engine did none of this (only
+  `switch-client` gave the new pane the focus, without taking it from the old one); i-mux's tab
+  bar, which forgets its scroll place on `pane-focus-in`, found it.
+  - Only the two windows' active panes are looked at. A pane gets no focus while its client's
+    terminal has lost it, a popup is on the client or a menu on the pane's window. A window that
+    `kill-window` or `kill-pane` kills leaves its session first, so its pane loses the focus
+    before it goes; a pane whose program ended has none to lose.
+  - `switch-client` to another session's window makes it that session's current window, then
+    the client shows the session and the focus moves. `new-session` and `kill-session` fire
+    none.
+  - A quirk kept: `swap-window -d` makes the window at `-t`'s index current, so the current
+    window follows its window and no focus moves. Into the current window's index, or without
+    `-d`, nothing fires though another window shows then; its pane gets the focus only when its
+    window is selected again.
 - **Pane exits.** `pane-exited` when the pane goes; with `remain-on-exit` (`on`, or `failed`
   and a failure) the pane stays dead and `pane-died` fires instead. The line tmux writes at a
   dead pane's bottom comes with C3.12.

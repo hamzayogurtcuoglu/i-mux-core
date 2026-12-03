@@ -28,6 +28,9 @@ type Tree struct {
 	// ActiveChanged is called when a window's active pane changes to p from old (which may
 	// be gone): tmux's window_set_active_pane and window_lost_pane fire their events there.
 	ActiveChanged func(w *Window, p, old *Pane)
+	// WindowChanged is called when a session's current window changes to wl from old (nil
+	// for none): tmux's session_set_current moves the focus and fires its event there.
+	WindowChanged func(s *Session, wl, old *Winlink)
 	// Options are the global options, the parents of every session's, window's and pane's.
 	Options *options.Globals
 	// Keys are the key tables (tmux's key_tables), loaded with tmux's defaults when the
@@ -57,6 +60,7 @@ type Session struct {
 	links   map[int]*Winlink // by index
 	Current *Winlink
 	last    []*Winlink // most recent first
+	tree    *Tree
 }
 
 // Winlink is a window at an index in a session.
@@ -220,7 +224,7 @@ func (t *Tree) SessionByName(name string) *Session {
 func (t *Tree) NewSession(name, cwd string, now time.Time) (*Session, error) {
 	s := &Session{
 		Cwd: cwd, Created: now, Activity: now, links: map[int]*Winlink{}, Options: options.New(t.Options.Session),
-		Env: map[string]*string{},
+		Env: map[string]*string{}, tree: t,
 	}
 	if name != "" {
 		if t.SessionByName(name) != nil {
@@ -435,16 +439,44 @@ func removePane(l []*Pane, p *Pane) []*Pane {
 	return out
 }
 
-// SelectWindow makes wl the current window; the previous one goes on the last-window stack.
+// SelectWindow is session_set_current: wl becomes the current window, the previous one goes on
+// the last-window stack, and the tree's WindowChanged follows. Nothing happens when wl is the
+// current window already.
 func (s *Session) SelectWindow(wl *Winlink) {
 	if s.Current == wl {
 		return
 	}
-	if s.Current != nil {
-		s.last = append([]*Winlink{s.Current}, removeLink(s.last, s.Current)...)
+	old := s.Current
+	if old != nil {
+		s.last = append([]*Winlink{old}, removeLink(s.last, old)...)
 	}
 	s.last = removeLink(s.last, wl)
 	s.Current = wl
+	if s.tree != nil && s.tree.WindowChanged != nil {
+		s.tree.WindowChanged(s, wl, old)
+	}
+}
+
+// LeaveWindow is how tmux's session_detach starts, before wl goes: when wl is the current
+// window, the last window becomes current (SelectWindow), else the one before wl by index,
+// wrapping round to the highest. Nothing changes when wl is not current or is the session's
+// only window.
+func (s *Session) LeaveWindow(wl *Winlink) {
+	if s.Current != wl || len(s.links) < 2 {
+		return
+	}
+	next := s.LastWindow()
+	if next == nil {
+		links := s.Links()
+		next = links[len(links)-1]
+		for i := len(links) - 1; i >= 0; i-- {
+			if links[i].Index < wl.Index {
+				next = links[i]
+				break
+			}
+		}
+	}
+	s.SelectWindow(next)
 }
 
 // ShuffleUp is tmux's winlink_shuffle_up: room for a window after wl (before it with before),
@@ -556,42 +588,28 @@ func (t *Tree) RemovePane(p *Pane) (windowEmpty bool) {
 }
 
 // RemoveWindow takes a window and its panes out of its session. It reports whether that left
-// the session without windows, in which case the caller removes the session.
+// the session without windows, in which case the caller removes the session. As tmux's
+// session_detach, another window becomes current first (LeaveWindow) when it was current.
 func (t *Tree) RemoveWindow(w *Window) (sessionEmpty bool) {
+	s := w.Session()
+	wl := w.link
+	s.LeaveWindow(wl)
 	for _, p := range append([]*Pane(nil), w.Panes...) {
 		t.RemovePane(p)
 	}
-	s := w.Session()
-	wl := w.link
 	delete(s.links, wl.Index)
 	s.last = removeLink(s.last, wl)
 	if s.Current == wl {
-		// tmux's session_detach: the last window, else the previous one by index, wrapping
-		// round to the highest.
-		switch {
-		case s.LastWindow() != nil:
-			s.Current = s.LastWindow()
-			s.last = s.last[1:]
-		default:
-			s.Current = nil
-			links := s.Links()
-			for i := len(links) - 1; i >= 0; i-- {
-				if links[i].Index < wl.Index {
-					s.Current = links[i]
-					break
-				}
-			}
-			if s.Current == nil && len(links) > 0 {
-				s.Current = links[len(links)-1]
-			}
-		}
+		s.Current = nil
 	}
 	delete(t.windows, w.ID)
 	return len(s.links) == 0
 }
 
-// RemoveSession takes a session and its windows out of the tree.
+// RemoveSession takes a session and its windows out of the tree. As tmux's session_destroy,
+// it has no current window from the start, so none becomes current as they go.
 func (t *Tree) RemoveSession(s *Session) {
+	s.Current = nil
 	for _, wl := range s.Links() {
 		t.RemoveWindow(wl.Window)
 	}

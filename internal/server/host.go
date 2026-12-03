@@ -18,13 +18,18 @@ func (s *Server) Tree() *model.Tree { return s.tree }
 // Now returns the time.
 func (s *Server) Now() time.Time { return s.opts.Now() }
 
-// RemoveSession takes a session out, killing its panes' programs.
+// RemoveSession takes a session out, killing its panes' programs. As tmux's session_destroy, no
+// window of it becomes current while its windows go.
 func (s *Server) RemoveSession(sess *model.Session) {
 	for _, wl := range sess.Links() {
-		for _, p := range append([]*model.Pane(nil), wl.Window.Panes...) {
-			s.RemovePane(p)
+		for _, p := range wl.Window.Panes {
+			s.stopPane(p)
 		}
 	}
+	s.tree.RemoveSession(sess)
+	s.sessionGone(sess)
+	s.redrawAll()
+	s.checkExit()
 }
 
 // KillServer ends the server after the current event.

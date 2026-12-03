@@ -398,8 +398,11 @@ func killWindow(it *Item) error {
 	return nil
 }
 
-// removeWindow is server_kill_window: the window's panes go, and with the last the window.
+// removeWindow is server_kill_window: the window leaves its session first, another window
+// becoming current if it was the current one (session_detach, so its pane loses the focus
+// before it goes), then its panes go, and with the last the window.
 func (it *Item) removeWindow(w *model.Window) {
+	w.Session().LeaveWindow(w.Link())
 	for _, p := range append([]*model.Pane(nil), w.Panes...) {
 		it.Host.RemovePane(p)
 	}
@@ -425,7 +428,12 @@ func killPane(it *Item) error {
 		return errors.New("-f only valid with -a")
 	}
 	if !a.Has('a') {
-		it.Host.RemovePane(st.P)
+		// server_kill_pane: a window's last pane is killed with its window.
+		if len(st.W.Panes) == 1 {
+			it.removeWindow(st.W)
+		} else {
+			it.Host.RemovePane(st.P)
+		}
 		return nil
 	}
 	w := st.W

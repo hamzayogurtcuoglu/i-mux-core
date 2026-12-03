@@ -1,0 +1,178 @@
+# The current window changing, as tmux 3.8's session_set_current changes it: with focus-events
+# on, the old window's active pane loses the focus, then the new window's active pane gets it,
+# then session-window-changed fires, the new window its target. Their hooks are queued, as an
+# event's are: they run once the command list is done, after its after- hooks. Nothing fires
+# when the window is current already. The first two panes run the fake TUI with focus reports
+# on (1004), so what they read is compared too.
+conf mousedefaults.conf
+size 80x24
+run new-session -d -s a -n w0 "faketui -mode keys -init '\x1b[?1004h' -out f0.log" ; new-window -d -t a -n w1 "faketui -mode keys -init '\x1b[?1004h' -out f1.log" ; new-window -d -t a -n w2 'exec cat'
+waittext %0 'key READY'
+waittext %1 'key READY'
+run set -s focus-events on ; set -g mouse on
+run set-hook -g pane-focus-out "set -gaF @log 'out#{hook_pane} '"
+run set-hook -g pane-focus-in "set -gaF @log 'in#{hook_pane} '"
+run set-hook -g session-window-changed "set -gaF @log 'swc[#{hook_session}:#{hook_session_name}:#{hook_window}:#{hook_window_name}:#{hook_window_index}:#{hook_new_window}:#{hook_new_window_name}:#{hook_new_window_index}:#{hook_old_window}:#{hook_old_window_name}:#{hook_old_window_index}:#{session_name}:#{window_index}.#{pane_index}] '"
+run set-hook -g after-select-window "set -gaF @log 'after#{window_index} '"
+client c 80x24
+wait '#{@log}' == 'in%0 '
+waittext %0 'key: 1b5b49 '
+run set -g @log ''
+run select-window -t a:1 ; set -gaF @log 'end '
+run show -gv @log
+run set -g @log ''
+waittext %0 'key: 1b5b4f '
+waittext %1 'key: 1b5b49 '
+# The current window again: only the after- hook.
+run select-window -t a:1 ; switch-client -t a:1 ; set -gaF @log 'end '
+run show -gv @log
+run set -g @log '' ; set-hook -gu after-select-window
+run select-window -t a:0
+run show -gv @log
+run set -g @log ''
+waittext %0 'key: 1b5b49 '
+waittext %1 'key: 1b5b4f '
+run run-shell 'cat f0.log; echo; cat f1.log'
+run set-hook -g session-window-changed "set -gaF @log 'swc[#{hook_session_name}:#{hook_window_index}/#{hook_old_window_index}:#{window_index}.#{pane_index}] '"
+# The last, next and previous windows, wrapping round; -T, which on the current window goes to
+# the last one.
+run select-window -l -t a ; select-window -n -t a ; select-window -p -t a
+run select-window -T -t a:2 ; select-window -T -t a:2
+run next-window -t a ; next-window -t a ; previous-window -t a
+run show -gv @log
+run set -g @log ''
+# A click on a window of the status line (switch-client -t =) and the wheel there
+# (next-window). The window list starts at column 5: "[a] 0:w0  1:w1  2:w2".
+type c '\x1b[<0;6;24M'
+type c '\x1b[<0;6;24m'
+wait '#{m:*swc*,#{@log}}' == 1
+run show -gv @log
+run set -g @log ''
+run run-shell -d 0.4
+type c '\x1b[<65;6;24M'
+wait '#{m:*swc*,#{@log}}' == 1
+run show -gv @log
+run set -g @log ''
+# new-window makes its window current; with -d nothing fires.
+run new-window -d -t a -n w3 'exec cat' ; new-window -t a -n w4 'exec cat'
+run show -gv @log
+run set -g @log ''
+# kill-window, and kill-pane of a window's last pane: the window leaves its session first, so
+# its pane loses the focus before it goes, and the last window becomes current.
+run kill-window -t a:w4
+run show -gv @log
+run set -g @log ''
+run select-window -t a:w3
+run set -g @log ''
+run kill-pane -t a:w3.0
+run show -gv @log
+run set -g @log ''
+# The program of the current window's only pane ends: the pane has gone, with no focus to lose.
+run set-hook -g pane-exited "set -gaF @log 'exited#{hook_pane} '"
+run new-window -t a -n w5 'read x; exit 0'
+run set -g @log ''
+run send-keys -t a:w5 Enter
+wait '#{m:*swc*,#{@log}}' == 1
+run show -gv @log
+run set -g @log ''
+# kill-window of a current window whose active pane is not its last one.
+run split-window -d -t a:2 'exec cat' ; select-window -t a:2
+run set -g @log ''
+run kill-window -t a:2
+run show -gv @log
+run set -g @log ''
+run list-windows -t a -F '#{window_index} #{window_name} #{window_active} #{pane_id}'
+# join-pane without -d makes the target's window current. A current window that join-pane -d
+# leaves empty closes, and the last window becomes current; the pane it moved keeps its focus,
+# which the next window change leaves alone, as the pane is not active.
+run new-window -d -t a -n w6 'exec cat'
+run join-pane -h -s a:w6.0 -t a:0.0
+run show -gv @log
+run set -g @log ''
+run new-window -t a -n w7 'exec cat'
+run set -g @log ''
+run join-pane -d -h -s a:w7.0 -t a:1.0
+run show -gv @log
+run set -g @log ''
+run select-window -t a:1
+run show -gv @log
+run kill-pane -t a:1.1 ; set -g @log ''
+# switch-client to another session's window makes it that session's current window, then the
+# client shows the session and the focus moves. new-session and kill-session fire nothing, even
+# when the session going has a window after its current one.
+run new-session -d -s b -n v0 'exec cat' ; new-window -d -t b -n v1 'exec cat'
+run switch-client -t b:1
+run show -gv @log
+run set -g @log ''
+run switch-client -t a ; select-window -t b:0
+run show -gv @log
+run set -g @log ''
+run kill-session -t b
+run show -gv @log
+run set -g @log ''
+# attach-session -t from a key binding, as switch-client.
+run bind -n F5 attach-session -t a:0
+type c '\x1b[15~'
+wait '#{m:*swc*,#{@log}}' == 1
+run show -gv @log
+run set -g @log ''
+# swap-window -d makes the window at -t's index current, so the current window follows its
+# window and no focus moves. Into the current window's index, or without -d, nothing fires,
+# though another window shows then: its pane gets the focus when its window is selected again.
+run new-window -d -t a -n w8 'exec cat'
+run swap-window -d -s a:0 -t a:1
+run show -gv @log
+run set -g @log ''
+run swap-window -d -s a:0 -t a:1 ; list-windows -t a -F '#{window_index} #{window_name} #{window_active}'
+run show -gv @log
+run swap-window -s a:2 -t a:1 ; list-windows -t a -F '#{window_index} #{window_name} #{window_active}'
+run show -gv @log
+run select-window -t a:2
+run show -gv @log
+run set -g @log ''
+# With focus-events off, session-window-changed alone.
+run set -s focus-events off
+run select-window -t a:0
+run show -gv @log
+run set -g @log ''
+run set -s focus-events on ; select-window -t a:1
+run show -gv @log
+run set -g @log ''
+# No pane gets the focus while the client's terminal has lost it, a menu is on the window or a
+# popup on the client; it comes back when they go.
+type c '\x1b[O'
+wait '#{m:*out*,#{@log}}' == 1
+run show -gv @log
+run set -g @log ''
+run select-window -t a:2
+run show -gv @log
+run set -g @log ''
+type c '\x1b[I'
+wait '#{m:*in*,#{@log}}' == 1
+run show -gv @log
+run set -g @log ''
+run display-menu -x 0 -y 0 -- 'One' 1 'set -g @hit one'
+wait '#{m:*out*,#{@log}}' == 1
+run show -gv @log
+run set -g @log ''
+run select-window -t a:1
+run show -gv @log
+run set -g @log ''
+run select-window -t a:2
+run show -gv @log
+run set -g @log ''
+type c q
+wait '#{m:*in*,#{@log}}' == 1
+run show -gv @log
+run set -g @log ''
+run bind -n F2 display-popup -E -w 20 -h 5 'exec cat'
+type c '\x1bOQ'
+wait '#{m:*out*,#{@log}}' == 1
+run show -gv @log
+run set -g @log ''
+run select-window -t a:1
+run show -gv @log
+run set -g @log ''
+run display-popup -C
+wait '#{m:*in*,#{@log}}' == 1
+run show -gv @log
