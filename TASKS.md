@@ -2408,7 +2408,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   and `TestDragItem` in `internal/commands`; `TestLookupCommand` and `TestExtractEngineCommand` in
   the contract; e2e `TestDragItemOntoAPane` in a PTY client.
 
-### [ ] C12.7 A pane over the status line
+### [x] C12.7 A pane over the status line
 - **Goal:** i-mux's side bar reaches the top of the screen beside the tab bar, as an editor's side
   bar does beside its tabs (E22; i-mux's D147, its T137.1). What i-mux needs first, at the owner's
   request; the refinements are C12.8's.
@@ -2445,6 +2445,18 @@ i-mux's `make ci` must pass with tmux exactly as before.
     - a message and the prompt on the status line over the sidebar.
   - With the option off, every difftest against tmux 3.8 passes.
 - **Depends on:** none.
+- **Status:** done. `pane-over-status` in `options.EngineTable` and the contract;
+  `layout.OverGeometry` and the tree's `fixPanes` give such a pane its rows (`Pane.Over`, and
+  `TiledYoff` for `pane_at_top`), again on every option change (`OptionChanged`); render's
+  `overStatus` draws them and the pane's side borders after the status lines unless a message or
+  the prompt shows (`attachedClient.overShown`); `checkMouse` gives the mouse there to the pane
+  (`overPane`), and `target.MouseAt` maps those rows into it. Tests: `TestPaneOverStatusScreen`
+  (the screen row by row at 80×24 with a 43-column sidebar, off and on; the program's size and
+  the formats with the status line at the top and at the bottom, a bottom border status line,
+  zooms of the sidebar and of the agent, a pane under the top edge), `TestPaneOverStatusMouse` (a
+  click, the wheel, motion and a drag on the first row, the border, the status line beside it and
+  under a zoomed window), `TestPaneOverStatusMessageAndPrompt`; each of 20 mutations of the code
+  fails one of them; five times in a row under the race detector.
 
 ### [ ] C12.8 A pane over the status line: the rest
 - **Goal:** what C12.7 left for later, so that every surface agrees with the pane's rows (E22).

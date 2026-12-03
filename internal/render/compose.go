@@ -128,6 +128,9 @@ type View struct {
 	// Drop is the drop zone of a pane being dragged (E20), drawn over the panes and the
 	// status line, under a popup; nil with none.
 	Drop *Drop
+	// OverStatus draws the rows panes take over the status lines (pane-over-status, E22) over
+	// them: no message or prompt is on them.
+	OverStatus bool
 
 	Styles Styles
 	Mouse  bool // the session's mouse option (on by default in tmux 3.8)

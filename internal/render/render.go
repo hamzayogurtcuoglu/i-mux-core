@@ -190,6 +190,7 @@ func (r *Renderer) Compose(v *View, now time.Time) *Frame {
 	}
 	r.menu(f, v, sc, areaY)
 	r.status(f, v, lines)
+	r.overStatus(f, v, sc, areaY, active)
 	r.drop(f, v)
 	r.popup(f, v)
 	switch {

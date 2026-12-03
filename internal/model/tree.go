@@ -130,6 +130,10 @@ type Pane struct {
 	Sx, Sy int
 	Xoff   int
 	Yoff   int
+	// Over is how many rows the pane's screen takes above its place in the layout
+	// (pane-over-status, E22): its top border status line and the status lines above the
+	// window. 0 for most panes.
+	Over int
 
 	// Mode is the mode the pane is in (tmux's first wp->modes entry), or nil; the loop alone
 	// touches it (ARCHITECTURE.md §4.3).
@@ -521,6 +525,23 @@ func (s *Session) Renumber(base int) {
 func (w *Window) BorderStatus() layout.Status {
 	return layout.Status(w.Options.GetNumber("pane-border-status"))
 }
+
+// topStatusLines is how many status lines the window's session shows above it: none with the
+// status line at the bottom or off.
+func (w *Window) topStatusLines() int {
+	if w.link == nil || w.link.Session == nil || w.link.Session.Options == nil {
+		return 0
+	}
+	o := w.link.Session.Options
+	if o.GetNumber("status-position") != 0 {
+		return 0
+	}
+	return int(o.GetNumber("status"))
+}
+
+// TiledYoff is the pane's offset in its window's layout, without the rows it takes over the
+// status line (E22).
+func (p *Pane) TiledYoff() int { return p.Yoff + p.Over }
 
 // LastWindows are the windows that were current before, most recent first (tmux's lastw).
 func (s *Session) LastWindows() []*Winlink { return s.last }

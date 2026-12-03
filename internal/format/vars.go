@@ -403,12 +403,13 @@ func buildStringVars() {
 			return flag(p.Xoff == 0)
 		}),
 		"pane_at_top": pv(func(p *model.Pane) (string, bool) {
-			// The pane-border-status line at the top counts as part of the window.
+			// The pane-border-status line at the top counts as part of the window; a pane over
+			// the status line (E22) is at the top of its layout.
 			top := 0
 			if p.Window.Options.GetNumber("pane-border-status") == 1 {
 				top = 1
 			}
-			return flag(p.Yoff == top)
+			return flag(p.TiledYoff() == top)
 		}),
 		"pane_at_right": pv(func(p *model.Pane) (string, bool) {
 			return flag(p.Xoff+p.Sx == p.Window.Sx)

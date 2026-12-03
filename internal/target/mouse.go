@@ -14,6 +14,9 @@ type Mouse struct {
 
 	StatusAt    int // the status lines' first line, -1 with no status line
 	StatusLines int
+	// OverStatus is set when the client draws panes over its status lines (pane-over-status,
+	// E22): a status line's row in such a pane's columns is that pane's.
+	OverStatus bool
 
 	X, Y, B    int
 	LX, LY, LB int // the previous report's
@@ -80,7 +83,8 @@ func MouseAt(p *model.Pane, m *Mouse, last bool) (x, y int, ok bool) {
 	} else {
 		x, y = m.X+m.OX, m.Y+m.OY
 	}
-	if m.StatusAt == 0 && y >= m.StatusLines {
+	// A pane over the status lines (E22) starts above the window: their rows are its.
+	if m.StatusAt == 0 && (y >= m.StatusLines || m.OverStatus && p.Yoff < 0) {
 		y -= m.StatusLines
 	}
 	if x < p.Xoff || x >= p.Xoff+p.Sx || y < p.Yoff || y >= p.Yoff+p.Sy {

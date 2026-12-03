@@ -10,6 +10,9 @@ var EngineTable = []Entry{
 	{Name: "drag-drop", Type: TypeFlag, Scope: ScopeWindow | ScopePane, Flags: 0, DefaultNum: 1},
 	// pane-drop-style is a pane's drop zone while a pane is dragged over it (E20).
 	{Name: "pane-drop-style", Type: TypeString, Scope: ScopeWindow, Flags: IsStyle, DefaultStr: "bg=themeblue,fg=themewhite", HasSeparator: true, Separator: ","},
+	// pane-over-status: a tiled pane at the window's top edge, narrower than the window, takes the
+	// rows above it, its top border status line and the status lines at the top (E22).
+	{Name: "pane-over-status", Type: TypeFlag, Scope: ScopeWindow | ScopePane, Flags: 0, DefaultNum: 0},
 }
 
 func init() { Table = append(Table, EngineTable...) }

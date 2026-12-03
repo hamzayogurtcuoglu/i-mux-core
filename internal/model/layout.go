@@ -12,14 +12,22 @@ import (
 // kill-pane, resize-pane, swap-pane and select-layout commands drive layout.c (task C2.5).
 
 // fixPanes gives every pane with a cell its cell's position and size (tmux's
-// layout_fix_panes); a pane whose size changes is resized.
+// layout_fix_panes), or with pane-over-status its place over the status line (E22); a pane
+// whose size changes is resized.
 func (t *Tree) fixPanes(w *Window) {
+	lines := w.topStatusLines()
 	for _, p := range w.Panes {
 		g, ok := w.Layout.PaneGeometry(p.ID)
 		if !ok {
 			continue
 		}
-		p.Xoff, p.Yoff = g.Xoff, g.Yoff
+		over := 0
+		if p.Options.GetNumber("pane-over-status") != 0 {
+			if og, ok := w.Layout.OverGeometry(p.ID, lines); ok {
+				over, g = g.Yoff-og.Yoff, og
+			}
+		}
+		p.Xoff, p.Yoff, p.Over = g.Xoff, g.Yoff, over
 		if p.Sx != g.Sx || p.Sy != g.Sy {
 			p.Sx, p.Sy = g.Sx, g.Sy
 			if t.Resized != nil {
@@ -30,7 +38,8 @@ func (t *Tree) fixPanes(w *Window) {
 }
 
 // SetBorderStatus sets the window's pane-border-status, which takes a line from the panes on
-// that edge.
+// that edge, and gives its panes their places again: the status lines and pane-over-status
+// decide them too (E22).
 func (t *Tree) SetBorderStatus(w *Window, s layout.Status) {
 	w.Layout.Status = s
 	t.fixPanes(w)

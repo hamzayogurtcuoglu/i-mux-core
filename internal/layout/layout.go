@@ -270,6 +270,22 @@ func (l *Layout) PaneGeometry(pane int) (g Geometry, ok bool) {
 	return g, true
 }
 
+// OverGeometry is a pane's place over the status line (pane-over-status, E22): a pane whose cell
+// touches the window's top edge and is narrower than the window has its whole cell, its top
+// border status line too, and the lines status lines above the window (a negative offset); a
+// bottom border status line stays. ok is false for any other pane.
+func (l *Layout) OverGeometry(pane, lines int) (g Geometry, ok bool) {
+	c := l.leaves[pane]
+	if c == nil || c.Yoff != 0 || c.Sx >= l.Root.Sx {
+		return g, false
+	}
+	g = Geometry{Xoff: c.Xoff, Yoff: -lines, Sx: int(c.Sx), Sy: int(c.Sy) + lines}
+	if l.Status == StatusBottom && isBottom(l.Root, c) && c.Sy > 1 {
+		g.Sy--
+	}
+	return g, true
+}
+
 // Panes returns the panes in the tree, in tree order.
 func (l *Layout) Panes() []int {
 	var out []int

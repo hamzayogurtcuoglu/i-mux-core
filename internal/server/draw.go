@@ -46,6 +46,7 @@ func (s *Server) view(c *attachedClient) *render.View {
 	v.StatusLines = s.statusLineSize(c)
 	v.StatusTop = c.session.Options.GetNumber("status-position") == 0
 	v.Status = s.statusCells(c)
+	v.OverStatus = c.overShown()
 	if c.prompt != nil {
 		// status_prompt_set: the prompt line, the panes frozen unless -C, the cursor in it.
 		lines, cx := s.promptLines(c)

@@ -131,10 +131,11 @@ func (s *Server) OptionChanged(name string) {
 			}
 		}
 	}
-	// pane-border-status takes a line from each window's panes, or gives it back.
+	// pane-border-status takes a line from each window's panes, or gives it back; the status
+	// lines and pane-over-status move a pane over the status line (E22).
 	for _, sess := range s.tree.Sessions() {
 		for _, wl := range sess.Links() {
-			if w := wl.Window; w.Layout != nil && w.Layout.Status != w.BorderStatus() {
+			if w := wl.Window; w.Layout != nil {
 				s.tree.SetBorderStatus(w, w.BorderStatus())
 			}
 		}

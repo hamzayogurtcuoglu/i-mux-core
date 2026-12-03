@@ -256,7 +256,16 @@ func (s *Server) checkMouse(c *attachedClient, m *target.Mouse, double bool) key
 	lines := s.statusLineSize(c)
 	m.StatusAt, m.StatusLines = s.statusAt(c), lines
 	m.HasStatusRange = false
-	if m.StatusAt != -1 && y >= m.StatusAt && y < m.StatusAt+lines {
+	// A pane over the status lines (E22) holds its rows there: they are not the status line's.
+	m.OverStatus = c.overShown()
+	// They show its first rows, right above the window.
+	var over *model.Pane
+	ox := 0
+	if m.OverStatus && y < lines {
+		ox, _, _, _ = render.WindowArea(w, c.tty.Sx, c.tty.Sy-lines)
+		over = overPane(w, x+ox, y-lines)
+	}
+	if over == nil && m.StatusAt != -1 && y >= m.StatusAt && y < m.StatusAt+lines {
 		if typ == keys.TypeMouseDrag && ms.dragFlag == 0 {
 			ms.dragStatus = true
 		}
@@ -309,26 +318,35 @@ func (s *Server) checkMouse(c *attachedClient, m *target.Mouse, double bool) key
 	var wp *model.Pane
 	px, py := 0, 0
 	if loc == keys.LocationNowhere {
-		px = x
-		switch {
-		case m.StatusAt == 0 && y >= lines:
-			py = y - lines
-		case m.StatusAt > 0 && y >= m.StatusAt:
-			py = m.StatusAt - 1
-		default:
-			py = y
-		}
-		ox, oy, sx, sy := render.WindowArea(w, c.tty.Sx, c.tty.Sy-lines)
-		m.OX, m.OY = ox, oy
-		if px > sx || py > sy {
-			return keys.Unknown
-		}
-		px += ox
-		py += oy
-		if typ == keys.TypeMouseDrag && lwp != nil {
-			wp = lwp
+		if over != nil {
+			px, py = x+ox, y-lines
+			m.OX, m.OY = ox, 0
+			wp = over
+			if typ == keys.TypeMouseDrag && lwp != nil {
+				wp = lwp
+			}
 		} else {
-			wp = paneAt(w, px, py)
+			px = x
+			switch {
+			case m.StatusAt == 0 && y >= lines:
+				py = y - lines
+			case m.StatusAt > 0 && y >= m.StatusAt:
+				py = m.StatusAt - 1
+			default:
+				py = y
+			}
+			ox, oy, sx, sy := render.WindowArea(w, c.tty.Sx, c.tty.Sy-lines)
+			m.OX, m.OY = ox, oy
+			if px > sx || py > sy {
+				return keys.Unknown
+			}
+			px += ox
+			py += oy
+			if typ == keys.TypeMouseDrag && lwp != nil {
+				wp = lwp
+			} else {
+				wp = paneAt(w, px, py)
+			}
 		}
 		if wp == nil {
 			loc = keys.LocationEmpty
