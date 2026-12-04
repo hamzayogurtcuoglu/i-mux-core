@@ -2480,6 +2480,75 @@ i-mux's `make ci` must pass with tmux exactly as before.
     pane's program.
 - **Depends on:** C12.7.
 
+### [ ] C12.9 A pane's header takes drops into the pane
+- **Goal:** a file's tab dropped on another editor's tab strip goes into that editor, as an editor
+  moves a file into another group's tabs, and a pane dropped there swaps with it (E23; i-mux's
+  D152, its M140).
+- **Details:**
+  - `pane-drop-header`, a window and pane number of the engine's own, 0 by default: after tmux's
+    table, listed by `show-options` only when set, known to the contract.
+  - Over a target pane's first N rows (N no more than the pane's height) the place is the pane's
+    centre: a pane's drag swaps with it (`swap-pane`, as on its centre), a program's item gets
+    `#{drop_side}` `centre`. The zone is those N rows across the pane's width. Below them the
+    edges' thirds and the centre are as before. A pane with `drag-drop off` is still no target.
+  - `drag-item`'s command gets `#{drop_x}` and `#{drop_y}`: the release's cell in the pane
+    dropped on, 0-based, for every drop on a pane (a side, the centre, the header), empty
+    otherwise. Every drop format is set, empty when unused, so the environment never fills one.
+- **Acceptance:**
+  - Unit tests on a server with an attached client and the fake TUI: the zone covers exactly the
+    header's rows (a header taller than the pane, its height); a drop on the header is the centre
+    for an item and swaps a pane; below it a side as before; `drop_x` and `drop_y` for a side,
+    the centre and the header, and empty for a cancel.
+  - `show-options` lists the option only when set; the contract knows it.
+  - Every difftest against tmux 3.8 passes.
+- **Depends on:** C12.6.
+
+### [ ] C12.10 A program's item dropped on the status line
+- **Goal:** a file's tab dropped on another tab goes to that tab's window, and dropped elsewhere
+  on the tab bar makes a new tab (E23; i-mux's D152).
+- **Details:**
+  - In a `drag-item` drag the status line has places, as in a pane's drag. Another window's range
+    (`range=window|N`) is `window`: `#{drop_side}` `window`, `#{drop_pane}` that window's active
+    pane, `#{drop_window}` its id; the zone is that range. The place is the window, so its active
+    pane's `drag-drop` does not matter.
+  - Anywhere else on a status line, outside every window's range (the blank part, a user range,
+    any other range), is `new`: `#{drop_side}` `new`, the other drop formats empty. Its zone is
+    the run of status cells under the pointer between the window ranges round it, or the line's
+    ends.
+  - No place: the source window's own range; the cells a pane over the status line takes (E22),
+    which stay that pane's as `checkMouse` gives them to it (a zone there is C12.8's). With
+    `status` off there is no status line, so no such place.
+  - The status line's places stay in a zoomed window. `#{drop_x}` and `#{drop_y}` are empty.
+- **Acceptance:** unit tests: `window`, with that window's active pane and id, and its zone;
+  `new` on the blank part, on a user range and on the `+` of a tab bar, and its zone; the
+  source's own range is no place; no `new` under a pane over the status line.
+- **Depends on:** C12.9.
+
+### [ ] C12.11 A pane dropped on the status line goes to a new window
+- **Goal:** a pane dragged by its title onto the tab bar's free part becomes a new tab, as a
+  group dropped on an editor's tab bar does (E23; i-mux's D152).
+- **Details:**
+  - In a `move-pane -M` drag, the status line outside every window's range is a place, as in
+    C12.10 and with its zone; a window's range still joins the pane beside its active pane.
+  - Released there, the pane leaves its window for a new one, where `break-pane -a -t` the
+    session's last window would put it: the next index after the session's last window, the
+    source window's size, named as `break-pane` without `-n` names it. The new window is current
+    and the pane its active pane. A zoomed source window is unzoomed first.
+  - The events come in tmux 3.8's `break-pane` order (checked with the pinned tmux): the source
+    window's new active pane (`window-pane-changed`, its focus); `pane-moved` with `join-pane`'s
+    payload (the pane, the new window as `hook_window` and `hook_new_window`, `hook_old_window`,
+    the indexes); then the window change (the old window's active pane loses the focus,
+    `session-window-changed`). tmux's `window-linked` is left out: the engine fires it for no
+    window.
+  - A window's only pane has no such place: no zone, and nothing happens. A source window left
+    with only i-mux's side bar is i-mux's to close, from its `pane-moved` hook.
+  - It is an operation inside the engine: the `break-pane` command at tmux's parity stays C12.5's.
+- **Acceptance:** unit tests: the new window's index, the current window and its active pane;
+  `pane-moved`'s payload and its order with `window-pane-changed`, the focus events and
+  `session-window-changed`; a window's only pane has no such place; a drop on a window's range
+  joins as before.
+- **Depends on:** C12.10.
+
 ---
 
 ## Dependency overview
