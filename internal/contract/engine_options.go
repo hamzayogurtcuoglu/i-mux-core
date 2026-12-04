@@ -5,6 +5,7 @@ package contract
 var engineOptions = map[string]string{
 	"allow-default-colours": "window|pane",
 	"drag-drop":             "window|pane",
+	"pane-drop-header":      "window|pane",
 	"pane-drop-style":       "window",
 	"pane-over-status":      "window|pane",
 }

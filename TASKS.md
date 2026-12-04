@@ -2480,7 +2480,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
     pane's program.
 - **Depends on:** C12.7.
 
-### [ ] C12.9 A pane's header takes drops into the pane
+### [x] C12.9 A pane's header takes drops into the pane
 - **Goal:** a file's tab dropped on another editor's tab strip goes into that editor, as an editor
   moves a file into another group's tabs, and a pane dropped there swaps with it (E23; i-mux's
   D152, its M140).
@@ -2502,6 +2502,14 @@ i-mux's `make ci` must pass with tmux exactly as before.
   - `show-options` lists the option only when set; the contract knows it.
   - Every difftest against tmux 3.8 passes.
 - **Depends on:** C12.6.
+- **Status:** done. `pane-drop-header` in `options.EngineTable` and the contract; `dropAt` makes
+  a pane's first rows its centre with those rows as the zone, and keeps the cell dropped on
+  (`drop.x`, `drop.y`; `drop.same` compares places without it, so a motion inside one zone
+  draws nothing new); `itemEnd` sets `drop_x` and `drop_y`, and every drop format, empty when
+  unused. Tests: `TestItemDragHeader` (the zone, below it the top half, a centre drop with its
+  cell, a header taller than the pane, the listing), `TestPaneDragHeader` (a swap from the
+  header), `TestItemDragDrops` and `TestItemDragCancels` with `drop_x` and `drop_y`, the
+  contract's `TestExtractEngineCommand`; each of six mutations fails one of them.
 
 ### [ ] C12.10 A program's item dropped on the status line
 - **Goal:** a file's tab dropped on another tab goes to that tab's window, and dropped elsewhere

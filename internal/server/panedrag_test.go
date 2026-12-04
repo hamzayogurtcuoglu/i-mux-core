@@ -186,6 +186,24 @@ func TestPaneDragNotStarted(t *testing.T) {
 	w.release(10, 5)
 }
 
+// A pane's header (pane-drop-header, E23) is its centre: a pane dropped there swaps with it, and
+// the zone is the header's rows; below it a side as before.
+func TestPaneDragHeader(t *testing.T) {
+	w := newDragWorld(t)
+	w.run(t, "set", "-p", "-t", "%0", "pane-drop-header", "1")
+	w.grab(2, 1)
+	w.waitZone(t, "0,1 30x1")
+	w.drag(2, 2)
+	w.waitZone(t, "0,1 15x9")
+	w.drag(15, 1)
+	w.waitZone(t, "0,1 30x1")
+	w.release(15, 1)
+	w.waitPanes(t, "%1:0,1 %0:31,1")
+	if a := w.active(t); a != "%1" {
+		t.Fatalf("active %s after the swap, want %%1", a)
+	}
+}
+
 // A window zoomed while a pane is dragged has no pane to drop on: the zone goes at the next
 // motion, and a release where the other pane was moves nothing.
 func TestPaneDragZoomedWhileDragged(t *testing.T) {

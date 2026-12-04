@@ -43,6 +43,16 @@ type drop struct {
 	pane   int // the pane dropped onto (its window's active pane for dropWindow)
 	window int // the window dropped onto (dropWindow)
 	zone   rectCells
+	// x and y are the cell under the pointer in the pane dropped onto (dropLeft to dropCentre),
+	// a program's #{drop_x} and #{drop_y} (E23).
+	x, y int
+}
+
+// same reports whether d and o are the same place with the same zone, wherever the pointer is
+// in it.
+func (d drop) same(o drop) bool {
+	d.x, d.y = o.x, o.y
+	return d == o
 }
 
 type rectCells struct{ x, y, w, h int }
@@ -107,7 +117,7 @@ func (s *Server) moveDrag(c *attachedClient, m *target.Mouse) {
 	}
 	mv.seen = true
 	to := s.dropAt(c, mv.src, m.X, m.Y, false)
-	if to != mv.to {
+	if !to.same(mv.to) {
 		mv.to = to
 		s.markDirty(c)
 	}
@@ -238,6 +248,15 @@ func (s *Server) dropAt(c *attachedClient, src, x, y int, item bool) drop {
 	if p == nil || p.ID == src || p.Options.GetNumber("drag-drop") == 0 {
 		return drop{}
 	}
+	// The pane's header, its first pane-drop-header rows, is its centre, the zone those rows
+	// (E23): a drop goes into what the header shows, as into an editor's tabs.
+	if n := min(int(p.Options.GetNumber("pane-drop-header")), p.Sy); py-p.Yoff < n {
+		z := rectCells{p.Xoff - ox, p.Yoff - oy, p.Sx, n}
+		if at == 0 {
+			z.y += lines
+		}
+		return drop{kind: dropCentre, pane: p.ID, zone: z, x: px - p.Xoff, y: py - p.Yoff}
+	}
 	// The nearest edge, measured in thirds of the pane: within one, that edge; else the centre.
 	fx := float64(px-p.Xoff) + 0.5
 	fy := float64(py-p.Yoff) + 0.5
@@ -275,7 +294,7 @@ func (s *Server) dropAt(c *attachedClient, src, x, y int, item bool) drop {
 	if at == 0 {
 		z.y += lines
 	}
-	return drop{kind: kind, pane: p.ID, zone: z}
+	return drop{kind: kind, pane: p.ID, zone: z, x: px - p.Xoff, y: py - p.Yoff}
 }
 
 // dropView is the drop zone the client shows while it drags a pane or a program's item, nil with

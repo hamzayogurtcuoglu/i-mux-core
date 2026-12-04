@@ -85,7 +85,7 @@ func (s *Server) itemDragged(c *attachedClient, m *target.Mouse) {
 	if inPane(src, m) {
 		s.PaneMouse(src, m)
 	}
-	if to := s.dropAt(c, d.src, d.x, d.y, true); to != d.to {
+	if to := s.dropAt(c, d.src, d.x, d.y, true); !to.same(d.to) {
 		d.to = to
 		s.markDirty(c)
 	}
@@ -131,10 +131,12 @@ func (s *Server) itemEnd(c *attachedClient, d *itemDrag, to drop, m *target.Mous
 	if src == nil || s.going() {
 		return
 	}
-	formats := map[string]string{"drop_pane": "", "drop_side": ""}
+	// Every drop format is set, so that none comes from the environment.
+	formats := map[string]string{"drop_pane": "", "drop_side": "", "drop_x": "", "drop_y": ""}
 	if side := dropSides[to.kind]; side != "" {
 		formats["drop_pane"] = "%" + strconv.Itoa(to.pane)
 		formats["drop_side"] = side
+		formats["drop_x"], formats["drop_y"] = strconv.Itoa(to.x), strconv.Itoa(to.y)
 	}
 	ev := *m
 	ev.Valid = true

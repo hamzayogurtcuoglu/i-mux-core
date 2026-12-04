@@ -81,8 +81,9 @@ func newItemWorld(t *testing.T) *keyWorld {
 }
 
 // dropLog is the command the tests' drags run at their end: it logs, once per run, the source,
-// the drop's pane and side, and keeps the pane under the mouse.
-const dropLog = "set -gaF @drops '#{pane_id}|#{drop_pane}|#{drop_side};' ; set -gF @mouse '#{mouse_pane}'"
+// the drop's pane, side and window, the cell dropped on in that pane (E23), and keeps the pane
+// under the mouse.
+const dropLog = "set -gaF @drops '#{pane_id}|#{drop_pane}|#{drop_side}|#{drop_window}|#{drop_x}|#{drop_y};' ; set -gF @mouse '#{mouse_pane}'"
 
 // grabItem presses in %0 and drags there, as one of its program's items is dragged, then hands
 // the drag to the server with drag-item, as that program does.
@@ -144,12 +145,13 @@ func TestItemDragDrops(t *testing.T) {
 		side string
 		x, y int
 		zone string
+		cell string // drop_x and drop_y: the cell in %1, which starts at column 31
 	}{
-		{"left", 32, 5, "31,0 15x10"},
-		{"right", 58, 5, "45,0 15x10"},
-		{"top", 45, 0, "31,0 29x5"},
-		{"bottom", 45, 9, "31,5 29x5"},
-		{"centre", 45, 5, "31,0 29x10"},
+		{"left", 32, 5, "31,0 15x10", "1|5"},
+		{"right", 58, 5, "45,0 15x10", "27|5"},
+		{"top", 45, 0, "31,0 29x5", "14|0"},
+		{"bottom", 45, 9, "31,5 29x5", "14|9"},
+		{"centre", 45, 5, "31,0 29x10", "14|5"},
 	} {
 		t.Run(c.side, func(t *testing.T) {
 			w := newItemWorld(t)
@@ -157,7 +159,7 @@ func TestItemDragDrops(t *testing.T) {
 			w.drag(c.x, c.y)
 			w.waitZone(t, c.zone)
 			w.release(c.x, c.y)
-			w.dropsOnce(t, "%0|%1|"+c.side+";")
+			w.dropsOnce(t, "%0|%1|"+c.side+"||"+c.cell+";")
 			w.waitZone(t, "none")
 			if got := w.option(t, "@mouse"); got != "%1" {
 				t.Errorf("mouse_pane %q, want %%1", got)
@@ -266,7 +268,7 @@ func TestItemDragCancels(t *testing.T) {
 			before := w.written(t, 0)
 			w.run(t, "new-window", "-t", "a:1", "exec cat")
 			w.drag(10, 5)
-			w.waitOption(t, "@drops", "%0||;")
+			w.waitOption(t, "@drops", "%0|||||;")
 			w.release(10, 5)
 			w.keysHandled(t)
 			if got := w.written(t, 0); got != before {
@@ -278,7 +280,7 @@ func TestItemDragCancels(t *testing.T) {
 			w := newItemWorld(t)
 			w.grabItem(t)
 			c.end(t, w)
-			w.dropsOnce(t, "%0||;")
+			w.dropsOnce(t, "%0|||||;")
 			w.waitZone(t, "none")
 			if got := w.written(t, 1); got != "" {
 				t.Errorf("%%1 got %q", got)
@@ -295,7 +297,7 @@ func TestItemDragCancels(t *testing.T) {
 		// Its release lost, a press in the source ends the drag: the program does not get it as
 		// its release, and the command tells it the drag is over.
 		w.press(10, 5)
-		w.dropsOnce(t, "%0||;")
+		w.dropsOnce(t, "%0|||||;")
 		if got := w.written(t, 0); got != before {
 			t.Errorf("the source got %q", strings.TrimPrefix(got, before))
 		}
@@ -307,7 +309,7 @@ func TestItemDragCancels(t *testing.T) {
 		w.drag(45, 5)
 		w.waitZone(t, "31,0 29x10")
 		w.typed("\x1b")
-		w.waitOption(t, "@drops", "%0||;")
+		w.waitOption(t, "@drops", "%0|||||;")
 		w.waitZone(t, "none")
 		// Esc was used up, and the rest of the drag, back over the source, reaches nothing.
 		if got := w.option(t, "@mouse"); got != "%0" {
@@ -316,7 +318,7 @@ func TestItemDragCancels(t *testing.T) {
 		before := w.written(t, 0)
 		w.drag(10, 5)
 		w.release(10, 5)
-		w.dropsOnce(t, "%0||;")
+		w.dropsOnce(t, "%0|||||;")
 		if got := w.written(t, 0); got != before {
 			t.Errorf("after Esc the source got %q", strings.TrimPrefix(got, before))
 		}
@@ -328,7 +330,7 @@ func TestItemDragCancels(t *testing.T) {
 		w.drag(45, 5)
 		w.waitZone(t, "31,0 29x10")
 		w.run(t, "detach-client")
-		w.waitOption(t, "@drops", "%0||;")
+		w.waitOption(t, "@drops", "%0|||||;")
 	})
 }
 
@@ -341,7 +343,7 @@ func TestItemDragFromADragDropOffPane(t *testing.T) {
 	w.drag(45, 5)
 	w.waitZone(t, "31,0 29x10")
 	w.release(45, 5)
-	w.dropsOnce(t, "%0|%1|centre;")
+	w.dropsOnce(t, "%0|%1|centre||14|5;")
 }
 
 // Once the source pane is gone, its drag ends with nothing run.
@@ -392,7 +394,7 @@ func TestDragItemErrors(t *testing.T) {
 	w.run(t, "drag-item", "-t", "%0", dropLog)
 	fails("drag from pane %0 is already followed", dropLog)
 	w.release(45, 5)
-	w.dropsOnce(t, "%0|%1|centre;")
+	w.dropsOnce(t, "%0|%1|centre||14|5;")
 
 	// tmux's M-MouseDrag1Pane, move-pane -M: the server follows a pane's move.
 	w.typed("\x1b[<8;6;6M")
@@ -510,4 +512,38 @@ func (w *keyWorld) handled(t *testing.T, typ func(string)) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+// A pane's header (pane-drop-header, E23): its first rows are its centre, the zone those rows
+// across the pane, and the item's drop_x and drop_y are the cell dropped on; below it the sides
+// are as before. A header taller than the pane is the whole pane.
+func TestItemDragHeader(t *testing.T) {
+	w := newItemWorld(t)
+	w.run(t, "set", "-p", "-t", "%1", "pane-drop-header", "2")
+	// The engine's own option is listed only where it is set, so listings stay tmux's.
+	if got := w.ask(t, "show", "-p", "-t", "%1"); !strings.Contains(got, "pane-drop-header 2\n") {
+		t.Errorf("show -p: %q", got)
+	}
+	if got := w.ask(t, "show", "-gw"); strings.Contains(got, "pane-drop-header") {
+		t.Errorf("show -gw lists pane-drop-header at its default: %q", got)
+	}
+	w.grabItem(t)
+	w.drag(45, 0)
+	w.waitZone(t, "31,0 29x2")
+	w.drag(32, 1)
+	w.waitZone(t, "31,0 29x2")
+	// Row 2 is below the header, in the top third: the top half, as without one.
+	w.drag(45, 2)
+	w.waitZone(t, "31,0 29x5")
+	w.drag(40, 1)
+	w.waitZone(t, "31,0 29x2")
+	w.release(40, 1)
+	w.dropsOnce(t, "%0|%1|centre||9|1;")
+
+	w.run(t, "set", "-p", "-t", "%1", "pane-drop-header", "50")
+	w.grabItem(t)
+	w.drag(58, 9)
+	w.waitZone(t, "31,0 29x10")
+	w.release(58, 9)
+	w.dropsOnce(t, "%0|%1|centre||9|1;%0|%1|centre||27|9;")
 }

@@ -199,6 +199,7 @@ func TestLookupCommand(t *testing.T) {
 func TestExtractEngineCommand(t *testing.T) {
 	dir := writeRecord(t, []Call{
 		{Argv: []string{"-L", "imux", "-u", "drag-item", "-t", "%1", `run-shell -b '["imux", "__drop", "#{drop_pane}", "#{drop_side}"]'`}, Caller: "imux"},
+		{Argv: []string{"-L", "imux", "-u", "set", "-pq", "-t", "%1", "pane-drop-header", "1"}, Caller: "imux"},
 	})
 	rec, err := ExtractDir(dir)
 	if err != nil {
@@ -210,6 +211,9 @@ func TestExtractEngineCommand(t *testing.T) {
 	}
 	if !r.Variables["drop_pane"] || !r.Variables["drop_side"] {
 		t.Errorf("variables %q", r.Variables.Sorted())
+	}
+	if !r.Options["pane-drop-header"]["set pane"] {
+		t.Errorf("pane-drop-header: %v", r.Options["pane-drop-header"])
 	}
 }
 
