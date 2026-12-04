@@ -2511,7 +2511,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   header), `TestItemDragDrops` and `TestItemDragCancels` with `drop_x` and `drop_y`, the
   contract's `TestExtractEngineCommand`; each of six mutations fails one of them.
 
-### [ ] C12.10 A program's item dropped on the status line
+### [x] C12.10 A program's item dropped on the status line
 - **Goal:** a file's tab dropped on another tab goes to that tab's window, and dropped elsewhere
   on the tab bar makes a new tab (E23; i-mux's D152).
 - **Details:**
@@ -2531,6 +2531,14 @@ i-mux's `make ci` must pass with tmux exactly as before.
   `new` on the blank part, on a user range and on the `+` of a tab bar, and its zone; the
   source's own range is no place; no `new` under a pane over the status line.
 - **Depends on:** C12.9.
+- **Status:** done. `dropAt` hands the status line to `statusDrop`: a window's range is
+  `dropWindow` (for an item whatever its active pane's `drag-drop`), any other cell is `dropNew`
+  for an item, its zone the run of cells between the window ranges round it (`freeRun`), and the
+  cells a pane over the status lines takes (`overTaken`, as `checkMouse`'s `overPane`) are no
+  place and end a run; `itemEnd` sets `drop_side` `window` or `new` and `drop_window`. Tests:
+  `TestItemDragStatusLine` (each place and zone, the source's own range, a pane's `drag-drop off`,
+  a zoomed window), `TestItemDragStatusLineUnderAPaneOverIt`, the source's own range in
+  `TestItemDragZones` and `TestItemDragCancels`; each of nine mutations fails one of them.
 
 ### [ ] C12.11 A pane dropped on the status line goes to a new window
 - **Goal:** a pane dragged by its title onto the tab bar's free part becomes a new tab, as a

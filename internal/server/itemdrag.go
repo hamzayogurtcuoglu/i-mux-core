@@ -30,6 +30,7 @@ type itemDrag struct {
 // dropSides are the #{drop_side} of each place a program's item can be dropped.
 var dropSides = map[int]string{
 	dropLeft: "left", dropRight: "right", dropTop: "top", dropBottom: "bottom", dropCentre: "centre",
+	dropWindow: "window", dropNew: "new",
 }
 
 // DragItem is drag-item (E21): the drag that a client's press in p began, in p's window, is the
@@ -132,11 +133,14 @@ func (s *Server) itemEnd(c *attachedClient, d *itemDrag, to drop, m *target.Mous
 		return
 	}
 	// Every drop format is set, so that none comes from the environment.
-	formats := map[string]string{"drop_pane": "", "drop_side": "", "drop_x": "", "drop_y": ""}
-	if side := dropSides[to.kind]; side != "" {
+	formats := map[string]string{"drop_pane": "", "drop_side": dropSides[to.kind], "drop_window": "", "drop_x": "", "drop_y": ""}
+	switch to.kind {
+	case dropLeft, dropRight, dropTop, dropBottom, dropCentre:
 		formats["drop_pane"] = "%" + strconv.Itoa(to.pane)
-		formats["drop_side"] = side
 		formats["drop_x"], formats["drop_y"] = strconv.Itoa(to.x), strconv.Itoa(to.y)
+	case dropWindow:
+		formats["drop_pane"] = "%" + strconv.Itoa(to.pane)
+		formats["drop_window"] = "@" + strconv.Itoa(to.window)
 	}
 	ev := *m
 	ev.Valid = true

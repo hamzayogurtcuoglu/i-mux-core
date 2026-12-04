@@ -28,6 +28,7 @@ const (
 	dropBottom // join-pane -v
 	dropCentre // swap-pane
 	dropWindow // join-pane -h into the window, beside its active pane
+	dropNew    // a new window, outside every window's range on the status line (E23)
 )
 
 // paneMove is a client's pane being dragged, and where it would go now.
@@ -208,19 +209,7 @@ func (s *Server) dropAt(c *attachedClient, src, x, y int, item bool) drop {
 	lines := s.statusLineSize(c)
 	at := s.statusAt(c)
 	if at != -1 && y >= at && y < at+lines {
-		line := y - at
-		if item || line >= len(c.statusLines) {
-			return drop{}
-		}
-		r := c.statusLines[line].RangeAt(x)
-		if r == nil || r.Type != style.RangeWindow {
-			return drop{}
-		}
-		wl := sess.Link(int(r.Arg))
-		if wl == nil || wl.Window == sp.Window || wl.Window.Active == nil || wl.Window.Active.Options.GetNumber("drag-drop") == 0 {
-			return drop{}
-		}
-		return drop{kind: dropWindow, pane: wl.Window.Active.ID, window: wl.Window.ID, zone: rectCells{r.Start, y, r.End - r.Start, 1}}
+		return s.statusDrop(c, sp, x, y, lines, y-at, item)
 	}
 	if sp.Window != w || w.Zoomed() {
 		return drop{}
@@ -295,6 +284,73 @@ func (s *Server) dropAt(c *attachedClient, src, x, y int, item bool) drop {
 		z.y += lines
 	}
 	return drop{kind: kind, pane: p.ID, zone: z, x: px - p.Xoff, y: py - p.Yoff}
+}
+
+// statusDrop is the place under the terminal cell x, y of status line line: another window's
+// range, where a pane joins that window and a program's item goes to it, or for an item any
+// other cell outside every window's range, a new window (E23). The zone is the range, or the run
+// of cells between the window ranges round x. The source window's own range and the cells a pane
+// over the status lines takes (E22), which are that pane's, are no place.
+func (s *Server) statusDrop(c *attachedClient, sp *model.Pane, x, y, lines, line int, item bool) drop {
+	if line >= len(c.statusLines) || x < 0 || x >= c.tty.Sx {
+		return drop{}
+	}
+	taken := s.overTaken(c, y, lines)
+	if taken(x) {
+		return drop{}
+	}
+	sl := &c.statusLines[line]
+	if r := sl.RangeAt(x); r != nil && r.Type == style.RangeWindow {
+		wl := c.session.Link(int(r.Arg))
+		if wl == nil || wl.Window == sp.Window || wl.Window.Active == nil {
+			return drop{}
+		}
+		// A pane joins beside the window's active pane, which must take drops; an item goes to
+		// the window.
+		if !item && wl.Window.Active.Options.GetNumber("drag-drop") == 0 {
+			return drop{}
+		}
+		x0, x1 := freeRun(x, r.Start, r.End, taken)
+		return drop{kind: dropWindow, pane: wl.Window.Active.ID, window: wl.Window.ID, zone: rectCells{x0, y, x1 - x0, 1}}
+	}
+	if !item {
+		return drop{}
+	}
+	lo, hi := 0, c.tty.Sx
+	for _, r := range sl.Ranges {
+		switch {
+		case r.Type != style.RangeWindow:
+		case r.End <= x:
+			lo = max(lo, r.End)
+		case r.Start > x:
+			hi = min(hi, r.Start)
+		}
+	}
+	x0, x1 := freeRun(x, lo, hi, taken)
+	return drop{kind: dropNew, zone: rectCells{x0, y, x1 - x0, 1}}
+}
+
+// freeRun is the run of cells from lo to hi round x that no pane over the status lines takes.
+func freeRun(x, lo, hi int, taken func(int) bool) (x0, x1 int) {
+	x0, x1 = x, x+1
+	for x0 > lo && !taken(x0-1) {
+		x0--
+	}
+	for x1 < hi && !taken(x1) {
+		x1++
+	}
+	return x0, x1
+}
+
+// overTaken reports which cells of the terminal row y a pane over the status lines takes (E22),
+// as checkMouse gives them to that pane.
+func (s *Server) overTaken(c *attachedClient, y, lines int) func(x int) bool {
+	w := c.window()
+	if w == nil || !c.overShown() || y >= lines {
+		return func(int) bool { return false }
+	}
+	ox, _, _, _ := render.WindowArea(w, c.tty.Sx, c.tty.Sy-lines)
+	return func(x int) bool { return overPane(w, x+ox, y-lines) != nil }
 }
 
 // dropView is the drop zone the client shows while it drags a pane or a program's item, nil with

@@ -177,8 +177,8 @@ func TestItemDragDrops(t *testing.T) {
 	}
 }
 
-// Over a pane with drag-drop off, a border or the status line, which is never a target for an
-// item, and in a zoomed window, no zone shows.
+// Over a pane with drag-drop off, a border, the source window's own range on the status line,
+// and in a zoomed window, no zone shows.
 func TestItemDragZones(t *testing.T) {
 	w := newItemWorld(t)
 	w.run(t, "new-window", "-d", "-t", "a:1", "exec cat")
@@ -196,23 +196,10 @@ func TestItemDragZones(t *testing.T) {
 	w.run(t, "set", "-p", "-t", "%1", "drag-drop", "on")
 	w.drag(46, 5)
 	w.waitZone(t, "31,0 29x10")
-	// The status line, here only window 1's range, is no place for an item.
+	// The source window's own range on the status line is no place for an item (E23).
 	w.run(t, "set", "-g", "status", "on")
-	w.run(t, "set", "-g", "status-format[0]", "#[range=window|1]W1#[norange]")
-	deadline := time.Now().Add(10 * time.Second)
-	for ranges := 0; ranges != 1; {
-		_ = w.s.Do(func(*model.Tree) {
-			for _, c := range w.s.attached {
-				if len(c.statusLines) > 0 {
-					ranges = len(c.statusLines[0].Ranges)
-				}
-			}
-		})
-		if time.Now().After(deadline) {
-			t.Fatal("the status line's window range is not drawn")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	w.run(t, "set", "-g", "status-format[0]", "#[range=window|0]W0#[norange]")
+	w.waitRanges(t, 1)
 	w.drag(0, 9)
 	w.waitZone(t, "none")
 	// Zoomed, the window has no zone: the source fills it, and the reports go to it.
@@ -232,8 +219,8 @@ func TestItemDragZones(t *testing.T) {
 }
 
 // Every other end runs the command once, with the drop formats empty: a release on a border, on
-// a pane with drag-drop off, on the status line or in a zoomed window outside the source; a
-// press that ends the drag after a lost release; Esc; another window shown; a detach.
+// a pane with drag-drop off, on the source window's own range or in a zoomed window outside the
+// source; a press that ends the drag after a lost release; Esc; another window shown; a detach.
 func TestItemDragCancels(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -248,10 +235,12 @@ func TestItemDragCancels(t *testing.T) {
 			w.drag(45, 5)
 			w.release(45, 5)
 		}},
-		{"status line", func(t *testing.T, w *keyWorld) {
+		{"own window's range", func(t *testing.T, w *keyWorld) {
 			w.run(t, "set", "-g", "status", "on")
-			w.drag(45, 9)
-			w.release(45, 9)
+			w.run(t, "set", "-g", "status-format[0]", "#[range=window|0]W0#[norange]")
+			w.waitRanges(t, 1)
+			w.drag(0, 9)
+			w.release(0, 9)
 		}},
 		{"zoomed", func(t *testing.T, w *keyWorld) {
 			w.run(t, "resize-pane", "-Z", "-t", "%1")
@@ -546,4 +535,103 @@ func TestItemDragHeader(t *testing.T) {
 	w.waitZone(t, "31,0 29x10")
 	w.release(58, 9)
 	w.dropsOnce(t, "%0|%1|centre||9|1;%0|%1|centre||27|9;")
+}
+
+// waitRanges waits until the client's first status line has n ranges.
+func (w *keyWorld) waitRanges(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := -1
+		_ = w.s.Do(func(*model.Tree) {
+			for _, c := range w.s.attached {
+				if len(c.statusLines) > 0 {
+					got = len(c.statusLines[0].Ranges)
+				}
+			}
+		})
+		if got == n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the status line has %d ranges, want %d", got, n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// On the status line a program's item has places (E23): another window's range, whatever its
+// active pane's drag-drop, gives window, its active pane and its id; outside every window's range
+// (the blank part, a user range, the + of a tab bar) gives new, the zone the cells between the
+// window ranges round the pointer; the source window's own range is no place.
+func TestItemDragStatusLine(t *testing.T) {
+	w := newItemWorld(t)
+	w.run(t, "new-window", "-d", "-t", "a:1", "exec cat")
+	w.run(t, "set", "-p", "-t", "%2", "drag-drop", "off")
+	w.run(t, "set", "-g", "status", "on")
+	// W0 at 0-1, W1 at 3-4, + at 6, U at 8, then the blank part; the line is the last row.
+	w.run(t, "set", "-g", "status-format[0]",
+		"#[range=window|0]W0#[norange] #[range=window|1]W1#[norange] #[range=user|imux:tab]+#[norange] #[range=user|other]U#[norange]")
+	w.waitRanges(t, 4)
+	w.grabItem(t)
+	for _, c := range []struct {
+		x    int
+		zone string
+	}{
+		{3, "3,9 2x1"},
+		{0, "none"},
+		{6, "5,9 55x1"},
+		{2, "2,9 1x1"},
+		{8, "5,9 55x1"},
+		{40, "5,9 55x1"},
+		{4, "3,9 2x1"},
+	} {
+		w.drag(c.x, 9)
+		w.waitZone(t, c.zone)
+	}
+	w.release(4, 9)
+	w.dropsOnce(t, "%0|%2|window|@1||;")
+	want := "%0|%2|window|@1||;"
+	for _, x := range []int{6, 8, 40, 2} {
+		w.grabItem(t)
+		w.drag(x, 9)
+		w.release(x, 9)
+		want += "%0||new|||;"
+		w.dropsOnce(t, want)
+	}
+	// The status line keeps its places in a zoomed window.
+	w.run(t, "resize-pane", "-Z", "-t", "%0")
+	w.grabItem(t)
+	w.drag(3, 9)
+	w.waitZone(t, "3,9 2x1")
+	w.release(3, 9)
+	w.dropsOnce(t, want+"%0|%2|window|@1||;")
+}
+
+// A pane over the status line (E22) keeps its cells there: no new place under it, and the run of
+// a new place stops at it.
+func TestItemDragStatusLineUnderAPaneOverIt(t *testing.T) {
+	w := newItemWorld(t)
+	w.run(t, "set", "-g", "status", "on")
+	w.run(t, "set", "-g", "status-position", "top")
+	w.run(t, "set", "-g", "status-format[0]", "#[align=right]#[range=window|0]W0#[norange]")
+	w.run(t, "set", "-p", "-t", "%0", "pane-over-status", "on")
+	w.waitRanges(t, 1)
+	w.grabItem(t)
+	w.drag(45, 0)
+	w.waitZone(t, "31,0 27x1")
+	w.drag(10, 0)
+	w.waitZone(t, "none")
+	w.drag(30, 0)
+	w.waitZone(t, "none")
+	w.drag(31, 0)
+	w.waitZone(t, "31,0 27x1")
+	w.drag(10, 0)
+	w.waitZone(t, "none")
+	w.release(10, 0)
+	w.dropsOnce(t, "%0|||||;")
+	w.grabItem(t)
+	w.drag(45, 0)
+	w.release(45, 0)
+	w.dropsOnce(t, "%0|||||;%0||new|||;")
 }
