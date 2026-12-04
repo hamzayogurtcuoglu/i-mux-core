@@ -264,3 +264,114 @@ func TestPaneDragToWindow(t *testing.T) {
 		t.Fatalf("window 0 has %q, want %%0", got)
 	}
 }
+
+// Dropped on the status line outside every window's range (E23, C12.11), a pane goes to a new
+// window after the session's last one (not the first free index), named as break-pane names it,
+// which becomes current with the pane active. The events come in tmux 3.8's break-pane order: the
+// old window's new active pane, pane-moved with join-pane's payload, then the window change.
+func TestPaneDragToNewWindow(t *testing.T) {
+	w := newDragWorld(t)
+	w.run(t, "new-window", "-d", "-t", "a:2", "exec cat")
+	// The name stays break-pane's.
+	w.run(t, "set", "-gw", "automatic-rename", "off")
+	w.run(t, "set", "-g", "focus-events", "on")
+	w.run(t, "set", "-g", "status", "on")
+	// The status line is the last row (9): W0 at 0-1, + at 3, then the blank part.
+	w.run(t, "set", "-g", "status-format[0]", "#[range=window|0]W0#[norange] #[range=user|imux:tab]+#[norange]")
+	w.waitRanges(t, 2)
+	// The client has the focus, and so has the active pane, %1.
+	w.keysHandled(t)
+	for _, h := range []string{"window-pane-changed", "pane-focus-in", "pane-focus-out", "pane-moved", "session-window-changed"} {
+		w.run(t, "set-hook", "-g", h, "set -gaF @log '"+h+":#{hook_pane}/#{hook_window}/#{hook_old_window}/#{hook_new_window}/#{hook_window_index}/#{hook_old_window_index}/#{pane_id};'")
+	}
+	w.grab(0, 9)
+	w.waitZone(t, "none")
+	w.drag(3, 9)
+	w.waitZone(t, "2,9 58x1")
+	w.drag(20, 9)
+	w.waitZone(t, "2,9 58x1")
+	w.release(20, 9)
+	w.waitOption(t, "@log", "pane-focus-in:%0/@0/////%0;window-pane-changed:%0/@0/////%0;"+
+		"pane-moved:%1/@2/@0/@2/3/0/%1;pane-focus-out:%0/@0/////%0;session-window-changed:/@2/@0/@2/3/0/%1;")
+	if got := strings.Join(strings.Fields(w.ask(t, "list-windows", "-t", "a", "-F", "#{window_index}:#{window_id}:#{window_active}:#{window_panes}")), " "); got != "0:@0:0:1 2:@1:0:1 3:@2:1:1" {
+		t.Fatalf("windows %q, want window 3 new and current", got)
+	}
+	if got := strings.TrimSpace(w.ask(t, "display-message", "-p", "-t", "a", "#{window_index} #{pane_id} #{window_name} #{pane_width}x#{pane_height}")); got != "3 %1 cat 60x8" {
+		t.Fatalf("current %q, want 3 %%1 cat 60x8", got)
+	}
+	if got := strings.TrimSpace(w.ask(t, "list-panes", "-t", "a:0", "-F", "#{pane_id}:#{pane_width}")); got != "%0:60" {
+		t.Fatalf("window 0 has %q, want %%0 alone", got)
+	}
+	w.waitZone(t, "none")
+}
+
+// A window's only pane has no new place on the status line, and a window's range still joins
+// the pane beside that window's active pane.
+func TestPaneDragStatusLineOnlyPaneAndJoin(t *testing.T) {
+	w := newDragWorld(t)
+	w.run(t, "set", "-g", "status", "on")
+	w.run(t, "set", "-g", "status-format[0]", "#[range=window|0]W0#[norange] #[range=window|1]W1#[norange]")
+	w.run(t, "new-window", "-d", "-t", "a:1", "exec cat")
+	w.waitRanges(t, 2)
+	// %1 joins window 1 on the right of its pane, %2, and window 0 keeps %0 alone; on the way,
+	// the blank part of the line is a new place.
+	w.grab(3, 9)
+	w.waitZone(t, "3,9 2x1")
+	w.drag(20, 9)
+	w.waitZone(t, "5,9 55x1")
+	w.drag(4, 9)
+	w.waitZone(t, "3,9 2x1")
+	w.release(4, 9)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := strings.Join(strings.Fields(w.ask(t, "list-panes", "-t", "a:1", "-F", "#{pane_id}")), " ")
+		if got == "%2 %1" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("window 1 has %q, want %%2 %%1", got)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Window 0's only pane, %0: its title is on row 0 from column 2; no new place, no move.
+	w.run(t, "select-window", "-t", "a:0")
+	w.press(3, 0)
+	w.drag(4, 0)
+	w.drag(20, 9)
+	w.keysHandled(t)
+	if z := w.zone(t); z != nil {
+		t.Fatalf("a window's only pane has a new place: %+v", z)
+	}
+	w.release(20, 9)
+	w.keysHandled(t)
+	if got := strings.Join(strings.Fields(w.ask(t, "list-windows", "-t", "a", "-F", "#{window_index}:#{window_panes}")), " "); got != "0:1 1:2" {
+		t.Fatalf("windows %q after a drop of an only pane", got)
+	}
+}
+
+// Dragged by tmux's M-MouseDrag1Pane, with no border status lines, a pane dropped on the status
+// line's blank part fills its new window.
+func TestPaneDragToNewWindowByMeta(t *testing.T) {
+	w := newDragWorld(t)
+	w.run(t, "set", "-g", "pane-border-status", "off")
+	w.run(t, "set", "-g", "status", "on")
+	w.run(t, "set", "-g", "status-format[0]", "#[range=window|0]W0#[norange]")
+	w.waitRanges(t, 1)
+	w.waitPanes(t, "%0:0,0 %1:31,0")
+	w.typed("\x1b[<8;41;5M")
+	w.typed("\x1b[<40;42;5M")
+	w.typed("\x1b[<40;21;10M")
+	w.waitZone(t, "2,9 58x1")
+	w.typed("\x1b[<8;21;10m")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := strings.TrimSpace(w.ask(t, "display-message", "-p", "-t", "a", "#{window_index} #{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height}"))
+		if got == "1 %1 0,0 60x9" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("current %q, want 1 %%1 0,0 60x9", got)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

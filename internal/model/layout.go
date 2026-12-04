@@ -163,6 +163,41 @@ func (t *Tree) JoinPane(src, dst *Pane, o SplitOptions) (srcEmpty bool, err erro
 	return len(sw.Panes) == 0, nil
 }
 
+// BreakPane moves p out of its window, which has other panes, into a new window of s at index idx,
+// as tmux 3.8's break-pane does (cmd_break_pane_exec): the window unzoomed, p's cell closed and its
+// active pane, if it was p, chosen as when a pane leaves (window_lost_pane); the new window the
+// old one's size, p its only and active pane. The new window is not made current.
+func (t *Tree) BreakPane(p *Pane, s *Session, idx int) (*Winlink, error) {
+	sw := p.Window
+	if len(sw.Panes) < 2 {
+		return nil, errors.New("the pane is its window's only pane")
+	}
+	wl, err := t.NewWindow(s, idx, 0, sw.Sx, sw.Sy)
+	if err != nil {
+		return nil, err
+	}
+	w := wl.Window
+	w.SetPixels(sw.XPixel, sw.YPixel)
+	t.Unzoom(sw)
+	i := sw.PaneIndex(p)
+	sw.Layout.Close(p.ID)
+	sw.Panes = append(sw.Panes[:i], sw.Panes[i+1:]...)
+	sw.ZOrder = removePane(sw.ZOrder, p)
+	sw.last = removePane(sw.last, p)
+	if sw.Active == p {
+		t.loseActive(sw, p, i)
+	}
+	t.fixPanes(sw)
+	p.Window = w
+	p.Options.Parent = w.Options
+	p.Changed = true
+	w.Panes, w.ZOrder, w.Active = []*Pane{p}, []*Pane{p}, p
+	w.Layout = layout.New(p.ID, w.Sx, w.Sy)
+	w.Layout.Status = w.BorderStatus()
+	t.fixPanes(w)
+	return wl, nil
+}
+
 // loseActive gives w a new active pane when p, which was at index i, left it, as tmux's
 // window_lost_pane: the last pane, else the one before, else the one after.
 func (t *Tree) loseActive(w *Window, p *Pane, i int) {

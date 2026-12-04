@@ -2540,7 +2540,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   a zoomed window), `TestItemDragStatusLineUnderAPaneOverIt`, the source's own range in
   `TestItemDragZones` and `TestItemDragCancels`; each of nine mutations fails one of them.
 
-### [ ] C12.11 A pane dropped on the status line goes to a new window
+### [x] C12.11 A pane dropped on the status line goes to a new window
 - **Goal:** a pane dragged by its title onto the tab bar's free part becomes a new tab, as a
   group dropped on an editor's tab bar does (E23; i-mux's D152).
 - **Details:**
@@ -2564,6 +2564,19 @@ i-mux's `make ci` must pass with tmux exactly as before.
   `session-window-changed`; a window's only pane has no such place; a drop on a window's range
   joins as before.
 - **Depends on:** C12.10.
+- **Status:** done. `statusDrop` gives a pane `dropNew` when its window keeps other panes;
+  `moveDrop` hands it to `moveToNewWindow`: `model.Tree.BreakPane` (the old window unzoomed, the
+  pane's cell closed and its active pane chosen as `window_lost_pane` does, the new window the old
+  one's size with the pane alone in its layout), the name from `commands.DefaultWindowName`, then
+  `pane-moved` (`commands.PaneMovedEvent`, which `join-pane` now uses too) and
+  `Session.SelectWindow`. The order checked with the pinned tmux 3.8's `break-pane -a`:
+  `window-pane-changed` and the old window's focus, `window-linked`, `pane-moved`, the old
+  pane's focus out, `session-window-changed`; the engine's own `window_lost_pane` fires the new
+  active pane's focus before `window-pane-changed`, as for `join-pane` and `kill-pane`. Tests:
+  `TestPaneDragToNewWindow` (the index after the last window, the current window, the name, the
+  size, the payload and the order), `TestPaneDragToNewWindowByMeta` (tmux's `M-MouseDrag1Pane`,
+  no border status lines), `TestPaneDragStatusLineOnlyPaneAndJoin`, the model's
+  `TestBreakPane`; each of fourteen mutations fails one of them.
 
 ---
 

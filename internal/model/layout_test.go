@@ -52,6 +52,44 @@ func TestSwapPanesBetweenWindows(t *testing.T) {
 	}
 }
 
+// BreakPane (E23): the pane leaves a window that keeps others for a new window at the index
+// given, the old window's size, as its only and active pane in a layout of its own; its old
+// window closes its cell and gets another active pane; the new window is not made current.
+func TestBreakPane(t *testing.T) {
+	tr := NewTree()
+	s, _ := tr.NewSession("s", "/", time.Now())
+	w1 := window(t, tr, s, 80, 24)
+	a := w1.Panes[0]
+	b, err := tr.SplitPane(a, SplitOptions{Horizontal: true, Size: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.SetActivePane(w1, b)
+	if _, err := tr.BreakPane(a, s, 0); err == nil {
+		t.Fatal("a break into an index in use worked")
+	}
+	wl, err := tr.BreakPane(b, s, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w2 := wl.Window
+	if wl.Index != 5 || s.Current.Window != w1 || b.Window != w2 || w2.Active != b || len(w2.Panes) != 1 || len(w2.ZOrder) != 1 {
+		t.Fatalf("window %d, current @%d, b in @%d, active %v, panes %v", wl.Index, s.Current.Window.ID, b.Window.ID, w2.Active, w2.Panes)
+	}
+	if b.Xoff != 0 || b.Yoff != 0 || b.Sx != 80 || b.Sy != 24 || w2.Sx != 80 || w2.Sy != 24 {
+		t.Errorf("b %dx%d+%d+%d in a %dx%d window", b.Sx, b.Sy, b.Xoff, b.Yoff, w2.Sx, w2.Sy)
+	}
+	if w1.Active != a || len(w1.Panes) != 1 || a.Sx != 80 || w1.Layout.Leaf(b.ID) != nil {
+		t.Errorf("w1: active %v, panes %v, a %d wide", w1.Active, w1.Panes, a.Sx)
+	}
+	if b.Options.Parent != w2.Options {
+		t.Error("b's options do not follow its new window's")
+	}
+	if _, err := tr.BreakPane(a, s, 6); err == nil {
+		t.Error("a window's only pane was broken out of it")
+	}
+}
+
 func TestResizedNotices(t *testing.T) {
 	tr := NewTree()
 	resized := map[int]int{}

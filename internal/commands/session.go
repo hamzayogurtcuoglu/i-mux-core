@@ -456,6 +456,9 @@ func (it *Item) spawnSpec(s *model.Session, p *model.Pane, argv []string, cwd st
 	return spec
 }
 
+// DefaultWindowName is default_window_name for a window whose active pane is p.
+func DefaultWindowName(p *model.Pane) string { return defaultWindowName(p.Argv, p.Shell) }
+
 // defaultWindowName is default_window_name: the command line made a name, or the shell's.
 func defaultWindowName(argv []string, shell string) string {
 	if len(argv) == 0 {

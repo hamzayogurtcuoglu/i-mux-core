@@ -17,7 +17,7 @@ import (
 
 // A pane dragged by its title to another place (E20, C12.4): move-pane -M from a mouse binding
 // starts it, the server follows the motion itself and draws the drop zone, and the release runs
-// join-pane or swap-pane.
+// join-pane or swap-pane, or moves the pane to a new window (E23).
 
 // Where a drop puts the dragged pane.
 const (
@@ -125,7 +125,7 @@ func (s *Server) moveDrag(c *attachedClient, m *target.Mouse) {
 }
 
 // moveDrop is the release: the pane goes where the zone showed. A release on the dragged pane
-// itself or outside every pane and window moves nothing.
+// itself or where there is no place moves nothing.
 func (s *Server) moveDrop(c *attachedClient, m *target.Mouse) {
 	mv := c.mouse.move
 	c.mouse.move = nil
@@ -149,6 +149,9 @@ func (s *Server) moveDrop(c *attachedClient, m *target.Mouse) {
 	case dropCentre:
 		// The focus follows the dragged pane, as an editor focuses what it dropped.
 		line = fmt.Sprintf("swap-pane -s %%%d -t %%%d ; select-pane -t %%%d", mv.src, to.pane, mv.src)
+	case dropNew:
+		s.moveToNewWindow(c, mv.src)
+		return
 	default:
 		return
 	}
@@ -166,6 +169,29 @@ func (s *Server) moveDrop(c *attachedClient, m *target.Mouse) {
 		s.recalculateSizes()
 		s.redrawAll()
 	})
+}
+
+// moveToNewWindow is a pane dropped on the status line outside every window's range (E23,
+// C12.11): it leaves its window for a new one after the session's last window, where break-pane
+// -a after that window puts it, named as break-pane names it, and the new window becomes the
+// client's current with the pane active. The events come in tmux 3.8's break-pane order: the old
+// window's new active pane (from the tree), pane-moved, then the window change.
+func (s *Server) moveToNewWindow(c *attachedClient, id int) {
+	p := s.tree.Pane(id)
+	sess := c.session
+	if p == nil || sess == nil || p.Window != c.window() || len(p.Window.Panes) < 2 {
+		return
+	}
+	links := sess.Links()
+	sw, oldIdx := p.Window, p.Window.Index()
+	wl, err := s.tree.BreakPane(p, sess, links[len(links)-1].Index+1)
+	if err != nil {
+		return
+	}
+	wl.Window.Name = commands.DefaultWindowName(p)
+	s.fireEvent(commands.PaneMovedEvent(p, sw, oldIdx, wl.Index))
+	sess.SelectWindow(wl)
+	s.OptionChanged("")
 }
 
 // cancelMove ends the client's pane drag with nothing moved (Esc).
@@ -287,8 +313,8 @@ func (s *Server) dropAt(c *attachedClient, src, x, y int, item bool) drop {
 }
 
 // statusDrop is the place under the terminal cell x, y of status line line: another window's
-// range, where a pane joins that window and a program's item goes to it, or for an item any
-// other cell outside every window's range, a new window (E23). The zone is the range, or the run
+// range, where a pane joins that window and a program's item goes to it, or any other cell
+// outside every window's range, a new window (E23). The zone is the range, or the run
 // of cells between the window ranges round x. The source window's own range and the cells a pane
 // over the status lines takes (E22), which are that pane's, are no place.
 func (s *Server) statusDrop(c *attachedClient, sp *model.Pane, x, y, lines, line int, item bool) drop {
@@ -313,7 +339,8 @@ func (s *Server) statusDrop(c *attachedClient, sp *model.Pane, x, y, lines, line
 		x0, x1 := freeRun(x, r.Start, r.End, taken)
 		return drop{kind: dropWindow, pane: wl.Window.Active.ID, window: wl.Window.ID, zone: rectCells{x0, y, x1 - x0, 1}}
 	}
-	if !item {
+	// A pane goes to a new window when its own keeps others (C12.11).
+	if !item && (len(sp.Window.Panes) < 2 || sp.Window != c.window()) {
 		return drop{}
 	}
 	lo, hi := 0, c.tty.Sx

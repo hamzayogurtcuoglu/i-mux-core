@@ -551,14 +551,7 @@ func joinPane(move bool) execFunc {
 		}
 		// pane-moved (window_fire_pane_moved), before an emptied source window closes.
 		if !it.noHooks {
-			ev := PaneEvent("pane-moved", src.P)
-			ev.Items["old_window"] = "@" + strconv.Itoa(srcW.ID)
-			ev.Names["old_window"] = srcW.Name
-			ev.Items["new_window"] = ev.Items["window"]
-			ev.Names["new_window"] = ev.Names["window"]
-			ev.Items["old_window_index"] = strconv.Itoa(srcIdx)
-			ev.Items["window_index"] = strconv.Itoa(dst.WL.Index)
-			ev.Items["new_window_index"] = ev.Items["window_index"]
+			ev := PaneMovedEvent(src.P, srcW, srcIdx, dst.WL.Index)
 			it.after = append(it.after, afterItem{hook: &ev})
 		}
 		if empty {
@@ -567,6 +560,20 @@ func joinPane(move bool) execFunc {
 		it.Host.OptionChanged("")
 		return nil
 	}
+}
+
+// PaneMovedEvent is window_fire_pane_moved's pane-moved: p, now in its window at index idx, came
+// from the window old, at index oldIdx.
+func PaneMovedEvent(p *model.Pane, old *model.Window, oldIdx, idx int) Event {
+	ev := PaneEvent("pane-moved", p)
+	ev.Items["old_window"] = "@" + strconv.Itoa(old.ID)
+	ev.Names["old_window"] = old.Name
+	ev.Items["new_window"] = ev.Items["window"]
+	ev.Names["new_window"] = ev.Names["window"]
+	ev.Items["old_window_index"] = strconv.Itoa(oldIdx)
+	ev.Items["window_index"] = strconv.Itoa(idx)
+	ev.Items["new_window_index"] = ev.Items["window_index"]
+	return ev
 }
 
 // respawnPane is respawn-pane: the pane's program started again, the old one killed with -k.
