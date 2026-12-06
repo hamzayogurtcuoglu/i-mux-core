@@ -22,7 +22,9 @@ func TestMain(m *testing.M) {
 	if dir, err := filepath.Abs("../../testdata/term/terminfo"); err == nil {
 		ClientTerminfo = dir
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	removeTools() // what the scripts' programs were built in (C12.12)
+	os.Exit(code)
 }
 
 // TestReplyProbe runs the reply probe (testdata/vt/replies.txt, TASKS.md C1.8) in a pane on

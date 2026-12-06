@@ -16,11 +16,13 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/pty"
@@ -43,6 +45,53 @@ type world struct {
 	socket string
 	conf   string
 	env    []string
+	done   func() // its clean-up (atExit)
+}
+
+// pending are the clean-ups of what a measure has open (a run's server and directory, i-mux
+// and its server): fail and an interrupt run them first, as os.Exit runs no deferred call
+// (C12.12).
+var pending = struct {
+	sync.Mutex
+	next int
+	m    map[int]func()
+}{m: map[int]func(){}}
+
+// atExit keeps f to run if the bench ends early, and returns a call that runs it now, once.
+func atExit(f func()) func() {
+	pending.Lock()
+	id := pending.next
+	pending.next++
+	pending.m[id] = f
+	pending.Unlock()
+	return func() {
+		pending.Lock()
+		g, ok := pending.m[id]
+		delete(pending.m, id)
+		pending.Unlock()
+		if ok {
+			g()
+		}
+	}
+}
+
+// cleanUp runs every clean-up still pending, the last kept first.
+func cleanUp() {
+	pending.Lock()
+	ids := make([]int, 0, len(pending.m))
+	for id := range pending.m {
+		ids = append(ids, id)
+	}
+	fs := make([]func(), 0, len(ids))
+	sort.Sort(sort.Reverse(sort.IntSlice(ids)))
+	for _, id := range ids {
+		fs = append(fs, pending.m[id])
+		delete(pending.m, id)
+	}
+	pending.Unlock()
+	for _, f := range fs {
+		f()
+	}
 }
 
 func newWorld(e engine) (*world, error) {
@@ -53,14 +102,20 @@ func newWorld(e engine) (*world, error) {
 	if d, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = d
 	}
+	w := &world{e: e, dir: dir, socket: filepath.Join(dir, "s"), conf: filepath.Join(dir, "empty.conf")}
+	w.done = atExit(func() {
+		_, _ = w.cmd("kill-server")
+		_ = os.RemoveAll(w.dir)
+	})
 	home, tmp := filepath.Join(dir, "home"), filepath.Join(dir, "tmp")
 	for _, d := range []string{home, tmp} {
 		if err := os.Mkdir(d, 0o700); err != nil {
+			w.close()
 			return nil, err
 		}
 	}
-	w := &world{e: e, dir: dir, socket: filepath.Join(dir, "s"), conf: filepath.Join(dir, "empty.conf")}
 	if err := os.WriteFile(w.conf, nil, 0o600); err != nil {
+		w.close()
 		return nil, err
 	}
 	w.env = append([]string{
@@ -89,11 +144,8 @@ func (w *world) must(args ...string) string {
 	return out
 }
 
-// close ends the server and removes the run's directory.
-func (w *world) close() {
-	_, _ = w.cmd("kill-server")
-	_ = os.RemoveAll(w.dir)
-}
+// close ends the server and removes the run's directory, once.
+func (w *world) close() { w.done() }
 
 // serverPid is the server's process id.
 func (w *world) serverPid() int {
@@ -601,7 +653,7 @@ func imuxOnce(e engine, traced bool) float64 {
 	if d, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = d
 	}
-	defer os.RemoveAll(dir)
+	defer atExit(func() { _ = os.RemoveAll(dir) })()
 	home := filepath.Join(dir, "home")
 	project := filepath.Join(home, "proj")
 	bin := filepath.Join(dir, "bin")
@@ -647,20 +699,20 @@ func imuxOnce(e engine, traced bool) float64 {
 	if err := os.Mkdir(filepath.Join(dir, "tmp"), 0o700); err != nil {
 		fail(err)
 	}
-	defer func() {
+	defer atExit(func() {
 		stop := exec.Command(imuxBin, "__watch", "stop")
 		stop.Env = env
 		_ = stop.Run()
 		kill := exec.Command(e.path, "-L", socket, "kill-server")
 		kill.Env = env
 		_ = kill.Run()
-	}()
+	})()
 	start := time.Now()
 	p, err := pty.New().Start(pty.Spec{Path: imuxBin, Argv: []string{"imux", "claude"}, Env: env, Dir: project, Cols: 160, Rows: 40})
 	if err != nil {
 		fail(err)
 	}
-	defer func() { _ = p.Kill(); _ = p.Close() }()
+	defer atExit(func() { _ = p.Kill(); _ = p.Close() })()
 	var mu sync.Mutex
 	var out []byte
 	go func() {
@@ -699,6 +751,14 @@ func main() {
 	if real := os.Getenv(traceReal); real != "" {
 		os.Exit(traceShim(real))
 	}
+	// ^C or SIGTERM: what the measures have open is cleaned up first (C12.12).
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sig
+		cleanUp()
+		exit(130)
+	}()
 	tmuxPath := flag.String("tmux", "", "the pinned tmux")
 	corePath := flag.String("core", "", "imux-core")
 	flag.StringVar(&imuxBin, "imux", "", "i-mux's binary, for its startup (optional)")
@@ -799,7 +859,11 @@ func main() {
 	}
 }
 
+// exit is os.Exit; tests replace it.
+var exit = os.Exit
+
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "bench:", err)
-	os.Exit(2)
+	cleanUp() // os.Exit runs no deferred call (C12.12)
+	exit(2)
 }

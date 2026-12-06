@@ -47,12 +47,24 @@ func coreEngine(t *testing.T) *Binary {
 	return b
 }
 
+// toolsDir is the folder toolsOnce built in, removed when the test binary ends (C12.12).
+var toolsDir string
+
+// removeTools removes the folder toolsOnce built in, if it did.
+func removeTools() {
+	if toolsDir != "" {
+		_ = os.RemoveAll(toolsDir)
+		toolsDir = ""
+	}
+}
+
 // toolsOnce builds the scripts' programs once: the fake TUI, as faketui on the engines' PATH.
 var toolsOnce = sync.OnceValues(func() (string, error) {
 	dir, err := os.MkdirTemp("", "imux-dt-tools-")
 	if err != nil {
 		return "", err
 	}
+	toolsDir = dir
 	name := "faketui"
 	if runtime.GOOS == "windows" {
 		name += ".exe"

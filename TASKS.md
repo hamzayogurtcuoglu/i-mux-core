@@ -2578,7 +2578,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   no border status lines), `TestPaneDragStatusLineOnlyPaneAndJoin`, the model's
   `TestBreakPane`; each of fourteen mutations fails one of them.
 
-### [ ] C12.12 Tests and the benchmark leave nothing behind
+### [x] C12.12 Tests and the benchmark leave nothing behind
 - **Goal:** a run, even one that fails or is cut, leaves no server running and no folder behind
   (found by i-mux's review, its M158: 102 `imux-dt-tools-*` folders and a benchmark server
   running for 18 days on the owner's Mac).
@@ -2588,6 +2588,9 @@ i-mux's `make ci` must pass with tmux exactly as before.
   stopped, their folders removed.
 - **Acceptance:** unit tests: `fail` closes the open runs; the tools' folder is removed;
   `make ci`.
+- **Done:** `atExit` and `cleanUp` in cmd/bench (a run's server and directory, i-mux and its
+  server, its PTY), run by `fail` and on ^C/SIGTERM; `removeTools` from the differential tests'
+  `TestMain`. `TestFailCleansUp` (fails without the clean-up in `fail`), `TestRemoveTools`.
 
 ---
 
