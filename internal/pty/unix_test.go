@@ -295,3 +295,34 @@ func TestPixels(t *testing.T) {
 		}
 	}
 }
+
+// TestWriteToProgramNotReading (C12.13): a program that never reads its input does not hold a
+// write: the PTY's small input buffer is full long before 1 MB.
+func TestWriteToProgramNotReading(t *testing.T) {
+	p := startSh(t, &Unix{}, "stty raw -echo; echo ready; exec sleep 600")
+	expect(t, lines(p), "ready")
+	chunk := []byte(strings.Repeat("a", 4096))
+	done := make(chan error, 1)
+	go func() {
+		for i := 0; i < 256; i++ {
+			if _, err := p.Write(chunk); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a write waited for a program that does not read")
+	}
+	_ = p.Kill()
+	_ = p.Close()
+	if _, err := p.Write([]byte("b")); err == nil {
+		t.Fatal("a write after Close succeeded")
+	}
+}

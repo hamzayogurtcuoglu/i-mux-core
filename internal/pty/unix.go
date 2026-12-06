@@ -25,7 +25,8 @@ func New() PTY { return &Unix{} }
 
 type unixProc struct {
 	master    *os.File
-	fd        int // master's descriptor; never master.Fd(), which would make it blocking
+	in        *input // the program's input, written by its own goroutine (C12.13)
+	fd        int    // master's descriptor; never master.Fd(), which would make it blocking
 	cmd       *exec.Cmd
 	grace     time.Duration
 	done      chan struct{}
@@ -67,7 +68,7 @@ func (u *Unix) Start(spec Spec) (Proc, error) {
 	if grace <= 0 {
 		grace = DefaultKillGrace
 	}
-	p := &unixProc{master: m, fd: fd, cmd: cmd, grace: grace, done: make(chan struct{})}
+	p := &unixProc{master: m, in: newInput(m), fd: fd, cmd: cmd, grace: grace, done: make(chan struct{})}
 	go p.reap()
 	return p, nil
 }
@@ -100,7 +101,9 @@ func (p *unixProc) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func (p *unixProc) Write(b []byte) (int, error) { return p.master.Write(b) }
+// Write implements Proc: it returns at once, the input written in order by its own goroutine
+// (C12.13).
+func (p *unixProc) Write(b []byte) (int, error) { return p.in.Write(b) }
 
 // SetReadDeadline makes a pending or later Read return os.ErrDeadlineExceeded at t (the zero
 // time removes the deadline); the pane's reader uses it for tmux's ground timer.
@@ -150,6 +153,9 @@ func (p *unixProc) Kill() error {
 }
 
 func (p *unixProc) Close() error {
-	p.closeOnce.Do(func() { p.closeErr = p.master.Close() })
+	p.closeOnce.Do(func() {
+		p.in.close()
+		p.closeErr = p.master.Close()
+	})
 	return p.closeErr
 }

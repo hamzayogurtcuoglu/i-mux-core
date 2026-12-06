@@ -2592,7 +2592,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   server, its PTY), run by `fail` and on ^C/SIGTERM; `removeTools` from the differential tests'
   `TestMain`. `TestFailCleansUp` (fails without the clean-up in `fail`), `TestRemoveTools`.
 
-### [ ] C12.13 A program not reading its input never stops the server
+### [x] C12.13 A program not reading its input never stops the server
 - **Goal:** the server always answers, whatever a pane's program does with its input (found by
   i-mux's CI on Windows: a `kill-pane` never answered and held a test 41 minutes).
 - **Details:** the server wrote a program's input itself, in the loop (and a pane's reader the
@@ -2604,6 +2604,10 @@ i-mux's `make ci` must pass with tmux exactly as before.
   `Close` ends it. Every system: ConPTY and Unix PTYs alike.
 - **Acceptance:** unit tests: a write to a program that never reads returns at once, in order
   once it reads, and after `Close`; on Windows and Unix; `make ci`.
+- **Done:** `input` in internal/pty, a PTY's and a ConPTY's `Write`, ended by `Close`.
+  `TestInputDoesNotWait`, `TestInputAfterFailureAndClose`, `TestWriteToProgramNotReading` (a
+  program in raw mode, as a full-screen program is: without the fix the write waits, on macOS
+  too) and `TestConPTYWriteToProgramNotReading` (Windows CI: the pipe's write waited in every run).
 
 ---
 

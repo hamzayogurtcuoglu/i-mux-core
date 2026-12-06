@@ -27,7 +27,8 @@ const closeTimeout = 5 * time.Second
 
 type conProc struct {
 	hpc  windows.Handle
-	in   *os.File // the program's input: written here
+	in   *os.File // the program's input: written here, by input
+	inQ  *input   // input's writer, its own goroutine (C12.13)
 	out  *os.File // its output: read here
 	proc windows.Handle
 	job  windows.Handle
@@ -81,7 +82,9 @@ func (*ConPTY) Start(spec Spec) (Proc, error) {
 		out:  os.NewFile(uintptr(outR), "conpty-out"),
 		done: make(chan struct{}),
 	}
+	p.inQ = newInput(p.in)
 	if err := p.spawn(path, spec); err != nil {
+		p.inQ.close()
 		p.closePseudoConsole()
 		_ = p.in.Close()
 		_ = p.out.Close()
@@ -227,7 +230,9 @@ func (p *conProc) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func (p *conProc) Write(b []byte) (int, error) { return p.in.Write(b) }
+// Write implements Proc: it returns at once, the input written in order by its own goroutine
+// (C12.13): the pipe's write waits while the program does not read.
+func (p *conProc) Write(b []byte) (int, error) { return p.inQ.Write(b) }
 
 // Resize implements Proc. A pseudo console has no size in pixels.
 func (p *conProc) Resize(cols, rows, _, _ int) error {
@@ -254,6 +259,7 @@ func (p *conProc) Kill() error {
 // running in it. A Read blocked in another goroutine returns.
 func (p *conProc) Close() error {
 	p.closeOnce.Do(func() {
+		p.inQ.close()
 		p.closePseudoConsole()
 		_ = p.in.Close()
 		_ = p.out.Close()

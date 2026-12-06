@@ -272,3 +272,34 @@ func TestConPTYFakeTUI(t *testing.T) {
 		t.Fatalf("status %+v, %v", st, err)
 	}
 }
+
+// TestConPTYWriteToProgramNotReading (C12.13): a program that never reads its input does not
+// hold a write (the pseudo console's input pipe fills; i-mux's CI saw the server stop on it).
+func TestConPTYWriteToProgramNotReading(t *testing.T) {
+	p := powershell(t, `Start-Sleep 600`)
+	collect(p)
+	chunk := []byte(strings.Repeat("a", 4096))
+	done := make(chan error, 1)
+	go func() {
+		for i := 0; i < 2048; i++ {
+			if _, err := p.Write(chunk); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a write waited for a program that does not read")
+	}
+	_ = p.Kill()
+	_ = p.Close()
+	if _, err := p.Write([]byte("b")); err == nil {
+		t.Fatal("a write after Close succeeded")
+	}
+}
