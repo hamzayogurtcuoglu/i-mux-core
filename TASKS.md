@@ -2609,6 +2609,36 @@ i-mux's `make ci` must pass with tmux exactly as before.
   program in raw mode, as a full-screen program is: without the fix the write waits, on macOS
   too) and `TestConPTYWriteToProgramNotReading` (Windows CI: the pipe's write waited in every run).
 
+### [ ] C12.14 The server keeps up under the soak
+- **Goal:** the nightly 1-hour soak (`TestSoak`, `-race`) passes again on Linux and macOS.
+- **Details:** it failed two nights in a row (2026-12-05 on Linux, 2026-12-06 on macOS, both
+  before C12.13). On macOS the loop did not answer for over a minute at 45 min; on Linux the
+  event queue filled (18 → 256 of 256), attached clients grew 2 → 21, goroutines 46 → 103, open
+  files 48 → 104 and the heap 64 → 105 MB. The goroutine dump (run 47646942768) shows the loop in
+  `drawDirty` → `drawClient` → `render.Compose` waiting for a pane's `Mu`, while the pane
+  readers hold it parsing 32 KiB of heavy output each (`vt.Terminal.Write`): drawing falls
+  behind the output. The last good night (2026-12-04 04:25 UTC) came before C12.9–C12.11: a
+  lead to check first (bisect with a shorter soak), not a finding. Likely remedies, once the
+  cause is known: hold `Mu` for less (parse in smaller pieces, or swap a parsed copy), and draw
+  less often under heavy output, as tmux does.
+- **Acceptance:** the cause found and shown by a test or a shortened soak that fails before the
+  fix; the nightly soak green on Linux and macOS; `make ci` and the benchmark unchanged.
+
+### [ ] C12.15 A bound on a pane's waiting input
+- **Goal:** a program that never reads its input cannot grow the server without limit.
+- **Details:** since C12.13 a PTY's input waits in memory until the program reads it, without a
+  limit, as in tmux. Keep a limit (several MiB) past which more input is dropped, and the pane
+  marked so (a message, as tmux has none); never block the loop.
+- **Acceptance:** a unit test: input past the limit to a program that does not read is dropped,
+  memory stays bounded, input under it arrives whole and in order.
+
+### [ ] C12.16 Less memory per pane
+- **Goal:** a filled pane costs closer to tmux's.
+- **Details:** the benchmark (`memory`) measures 30.3 MiB per pane with history-limit 50000
+  filled, against tmux's 24.8 MiB (target ≤ 2×, met). Profile a filled history (cells, extended
+  cells, line slices) and shrink what is largest.
+- **Acceptance:** the benchmark's memory per pane lower, with throughput and latency unchanged.
+
 ---
 
 ## Dependency overview
