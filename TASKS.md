@@ -2470,6 +2470,10 @@ i-mux's `make ci` must pass with tmux exactly as before.
     drag `drag-item` can take over, and drop zones (`dropAt`) cover the pane's rows there.
   - A wide character of the status line that the pane cuts is blanked; the status lines are
     written whole without the pane's columns.
+  - The same for E24's columns (C12.17): the cursor and synchronized output on the shown
+    columns; `mouse_status_line` and `mouse_status_range` there; a scrolled or too small client;
+    `#{client_prompt}` for `confirm-before` once the engine has it; the left border of a pane
+    over the status line that is not at the window's left edge, the pane's rather than a border.
 - **Acceptance:**
   - Unit tests: two status lines; a pane that is not at the left edge; `{up-of}`, `{down-of}`,
     `resize-pane -y` and `split-window -l` as with the option off; a scrolled and a too small
@@ -2638,6 +2642,54 @@ i-mux's `make ci` must pass with tmux exactly as before.
   filled, against tmux's 24.8 MiB (target ≤ 2×, met). Profile a filled history (cells, extended
   cells, line slices) and shrink what is largest.
 - **Acceptance:** the benchmark's memory per pane lower, with throughput and latency unchanged.
+
+### [ ] C12.17 A pane under the status line, its first columns shown over it
+- **Goal:** i-mux's tab of a linked computer's window shows that computer's side bar beside
+  i-mux's own tab bar, with one tab bar and one Exit (E24; i-mux's D178, its M160).
+- **Details:**
+  - `pane-over-status-columns`, a window and pane number of the engine's own, -1 by default, from
+    -1 to 2147483647 (as `pane-drop-header`): after tmux's table, listed by `show-options` only
+    when set away from -1, known to the contract.
+  - -1 (and unset) is off: `pane-over-status` (E22) works as before. 0 or more applies to a
+    visible tiled pane whose cell touches the window's top edge, of any width, in a window that is
+    not zoomed: it takes E22's rows (its `pane-border-status top` line and, with `status-position
+    top`, the status lines above it), with E22's PTY, `pane_top`, `pane_height`, `pane_bottom` and
+    `pane_at_top`; `pane-over-status` gives way to it.
+  - On the status rows the status line stays drawn, but over the pane's first N columns (no more
+    than its width), where the pane's rows show. N as wide as the pane is E22's look, its side
+    borders included; fewer columns draw no border there. The rows below the status lines, the
+    taken border status line included, are the pane's across its width.
+  - The mouse on the cells shown is the pane's, as in E22: `…Pane` keys and `send -M` at the
+    pane's coordinates, the wheel, drags, 1003 motion. Every other status cell is the status
+    line's, as now: its keys and ranges, `mouse_x` and `mouse_y` as without the option, and
+    `send -M` reaches no pane from there. The status line's drop places (C12.10, C12.11) are the
+    cells not shown.
+  - One rule says which status cells a pane shows: the drawing, the mouse, the mouse's place in a
+    pane and the drop places use it.
+  - A message or the command prompt takes the rows back while it shows, as E22. Changing N while
+    it stays 0 or more only redraws; -1 to 0 or more, or back, resizes the PTY, as E22.
+  - Two client formats of the engine's own: `#{client_prompt}` is 1 while the client shows a
+    command prompt, `#{client_message}` 1 while it shows a message (`display-message`, an error
+    shown there), else 0; empty with no client, as tmux's client formats.
+- **Acceptance:**
+  - Unit tests on a server with an attached 80×24 client whose output is played into a terminal,
+    the fake TUI in a window's only pane, the status line at the top, `pane-border-status top`:
+    - the screen row by row with N = 10 (the pane's first 10 columns, then the status line; the
+      pane's second row on the client's second), N = 0, N as wide as the pane, and -1 (as
+      before);
+    - the PTY: no resize from 10 to 0 to 20, a resize from -1 to 10 and back, and when it is
+      unset;
+    - `pane_top`, `pane_height`, `pane_bottom`, `pane_at_top` and `#{pane-over-status-columns}`;
+      `-1` accepted, `-2` refused (`value is too small: -2`);
+    - a click and the wheel in the first N columns of the first row reaching the program at its
+      own coordinates; a click beside them running the status line's binding, with the same
+      `mouse_x` and `mouse_y` as with -1, its `send -M` reaching nothing;
+    - a message taking the row back; a zoomed window of two panes as without the option; a drop
+      place on the status line beside the shown columns;
+    - `#{client_prompt}` 0, 1 while `command-prompt` is open, 0 after Escape; `#{client_message}`
+      0, 1 while a message shows, 0 once it goes; both empty with no client.
+  - Every difftest against tmux 3.8 passes, and E22's tests pass unchanged.
+- **Depends on:** C12.7.
 
 ---
 
