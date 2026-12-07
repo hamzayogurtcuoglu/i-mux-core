@@ -96,6 +96,9 @@ type Client struct {
 	HasCapability func(name string) bool
 	HasFeature    func(name string) bool
 	Env           map[string]string
+	// Prompt and Message are the engine's own #{client_prompt} and #{client_message} (E24): the
+	// client shows a command prompt, or a message.
+	Prompt, Message bool
 }
 
 // Mouse is a mouse event's place, for the mouse_* variables.

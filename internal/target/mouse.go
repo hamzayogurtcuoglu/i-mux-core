@@ -83,14 +83,24 @@ func MouseAt(p *model.Pane, m *Mouse, last bool) (x, y int, ok bool) {
 	} else {
 		x, y = m.X+m.OX, m.Y+m.OY
 	}
-	// A pane over the status lines (E22) starts above the window: their rows are its.
-	if m.StatusAt == 0 && (y >= m.StatusLines || m.OverStatus && p.Yoff < 0) {
-		y -= m.StatusLines
+	top, sy := p.Yoff, p.Sy
+	if m.StatusAt == 0 {
+		switch {
+		case y >= m.StatusLines:
+			y -= m.StatusLines
+		case p.Yoff < 0 && m.OverStatus && p.OverAt(x):
+			// A pane over the status lines (E22, E24) starts above the window: their rows are
+			// its where it shows over them.
+			y -= m.StatusLines
+		case p.Yoff < 0:
+			// Elsewhere they are the status line's, and the pane is where its layout puts it.
+			top, sy = p.TiledYoff(), p.Sy-p.Over
+		}
 	}
-	if x < p.Xoff || x >= p.Xoff+p.Sx || y < p.Yoff || y >= p.Yoff+p.Sy {
+	if x < p.Xoff || x >= p.Xoff+p.Sx || y < top || y >= top+sy {
 		return 0, 0, false
 	}
-	return x - p.Xoff, y - p.Yoff, true
+	return x - p.Xoff, y - top, true
 }
 
 // fromMouse is the = and {mouse} target (cmd_find_target): the pane under the mouse, else

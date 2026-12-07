@@ -2643,7 +2643,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   cells, line slices) and shrink what is largest.
 - **Acceptance:** the benchmark's memory per pane lower, with throughput and latency unchanged.
 
-### [ ] C12.17 A pane under the status line, its first columns shown over it
+### [x] C12.17 A pane under the status line, its first columns shown over it
 - **Goal:** i-mux's tab of a linked computer's window shows that computer's side bar beside
   i-mux's own tab bar, with one tab bar and one Exit (E24; i-mux's D178, its M160).
 - **Details:**
@@ -2690,6 +2690,17 @@ i-mux's `make ci` must pass with tmux exactly as before.
       0, 1 while a message shows, 0 once it goes; both empty with no client.
   - Every difftest against tmux 3.8 passes, and E22's tests pass unchanged.
 - **Depends on:** C12.7.
+- **Done:** `pane-over-status-columns` in `options.EngineTable` (options' minimums and maximums are
+  64-bit signed numbers now; tmux's table is unchanged) and the contract; `layout.OverGeometry`
+  takes a pane of any width with it, and none in a zoomed window. The pane's `OverColumns` and
+  `OverAt` are the one rule for the drawing (render's `overStatus`), the mouse (`overPane`),
+  `target.MouseAt` (beside the columns shown, the pane is where its layout puts it) and the drop
+  places (`overTaken`). `#{client_prompt}` and `#{client_message}` come from `formatClient`.
+  Tests: `TestPaneOverStatusColumnsScreen`, `TestPaneOverStatusColumnsBorders`,
+  `TestPaneOverStatusColumnsResize`, `TestPaneOverStatusColumnsMouse`,
+  `TestPaneOverStatusColumnsZoom`, `TestPaneOverStatusColumnsDrop`, `TestClientPromptAndMessage`;
+  each of 16 mutations fails one of them; five times in a row under the race detector.
+  `confirm-before` is not in the engine yet (C12.8).
 
 ---
 

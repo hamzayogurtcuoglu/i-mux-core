@@ -678,6 +678,8 @@ func buildStringVars() {
 		"client_termfeatures": cv(func(c *Client) (string, bool) { return c.Features, true }),
 		"client_key_table":    cv(func(c *Client) (string, bool) { return c.KeyTable, true }),
 		"client_prefix":       cv(func(c *Client) (string, bool) { return flag(c.Prefix) }),
+		"client_prompt":       cv(func(c *Client) (string, bool) { return flag(c.Prompt) }),
+		"client_message":      cv(func(c *Client) (string, bool) { return flag(c.Message) }),
 		"client_theme":        cv(func(c *Client) (string, bool) { return c.Theme, c.Theme != "" }),
 		"client_discarded":    cv(func(c *Client) (string, bool) { return itoa(c.Discarded) }),
 		"client_written":      cv(func(c *Client) (string, bool) { return itoa(c.Written) }),

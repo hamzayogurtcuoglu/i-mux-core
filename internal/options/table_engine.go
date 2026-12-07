@@ -15,6 +15,10 @@ var EngineTable = []Entry{
 	{Name: "pane-over-status", Type: TypeFlag, Scope: ScopeWindow | ScopePane, Flags: 0, DefaultNum: 0},
 	// pane-drop-header: a pane's first N rows are its centre for a drop, its zone those rows (E23).
 	{Name: "pane-drop-header", Type: TypeNumber, Scope: ScopeWindow | ScopePane, Flags: 0, Minimum: 0, Maximum: 2147483647, DefaultNum: 0},
+	// pane-over-status-columns: from 0, a tiled pane at the window's top edge, of any width, is under
+	// the status line as with pane-over-status, the status line drawn over it but for its first N
+	// columns; -1 is off (E24).
+	{Name: "pane-over-status-columns", Type: TypeNumber, Scope: ScopeWindow | ScopePane, Flags: 0, Minimum: -1, Maximum: 2147483647, DefaultNum: -1},
 }
 
 func init() { Table = append(Table, EngineTable...) }

@@ -543,6 +543,29 @@ func (w *Window) topStatusLines() int {
 // status line (E22).
 func (p *Pane) TiledYoff() int { return p.Yoff + p.Over }
 
+// OverColumns is where the pane shows over the status lines (E22, E24): the window's columns x0
+// to x1 (x1 excluded), and whether its side borders go up there too. With
+// pane-over-status-columns from 0 it shows its first that many columns, and with as many as it
+// has, or with pane-over-status alone, all of them and its borders. It shows nothing when it
+// takes no status rows, or in a zoomed window.
+func (p *Pane) OverColumns() (x0, x1 int, borders bool) {
+	w := p.Window
+	if p.Yoff >= 0 || w == nil || w.Zoomed() {
+		return 0, 0, false
+	}
+	if n := p.Options.GetNumber("pane-over-status-columns"); n >= 0 && n < int64(p.Sx) {
+		return p.Xoff, p.Xoff + int(n), false
+	}
+	return max(p.Xoff-1, 0), min(p.Xoff+p.Sx+1, w.Sx), true
+}
+
+// OverAt reports whether the pane shows over the status lines at the window's column x (E22,
+// E24).
+func (p *Pane) OverAt(x int) bool {
+	x0, x1, _ := p.OverColumns()
+	return x >= x0 && x < x1
+}
+
 // LastWindows are the windows that were current before, most recent first (tmux's lastw).
 func (s *Session) LastWindows() []*Winlink { return s.last }
 

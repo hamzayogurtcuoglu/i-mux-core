@@ -68,8 +68,8 @@ type Entry struct {
 	Type        Type
 	Scope       int
 	Flags       int
-	Minimum     uint32
-	Maximum     uint32
+	Minimum     int64
+	Maximum     int64
 	Choices     []string
 	DefaultStr  string
 	DefaultNum  int64
@@ -619,7 +619,7 @@ func (oo *Options) FromString(e *Entry, name string, value *string, appendTo boo
 			return err
 		}
 	case TypeNumber:
-		n, cause := strtonum(*value, int64(e.Minimum), int64(e.Maximum))
+		n, cause := strtonum(*value, e.Minimum, e.Maximum)
 		if cause != "" {
 			return fmt.Errorf("value is %s: %s", cause, *value)
 		}

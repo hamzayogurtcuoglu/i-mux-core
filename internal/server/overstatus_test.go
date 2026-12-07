@@ -50,16 +50,33 @@ func overPad(s string) string { return s + strings.Repeat(" ", 43-len(s)) }
 
 func newOverWorld(t *testing.T, sidebar string) *overWorld {
 	t.Helper()
+	return startOverWorld(t, func(w *overWorld, ft string) {
+		w.run("new-session", "-d", "-s", "a", "-x", "80", "-y", "24", "exec "+ft+" -mode keys")
+		w.run("set", "-g", "status-position", "top")
+		w.run("set", "-g", "status-format[0]", "#{p/44/:}tabs#[align=right]Exit")
+		w.run("set", "-g", "pane-border-status", "top")
+		w.run("set", "-g", "pane-border-format", "T#{pane_id}")
+		w.run("split-window", "-h", "-b", "-f", "-d", "-l", "43", "-t", "a", "exec "+ft+" "+sidebar)
+	})
+}
+
+// startOverWorld starts a server, sets it up with the fake TUI's path, waits until every pane's
+// program is ready (so that it sees the attach's resize), and attaches an 80x24 client.
+func startOverWorld(t *testing.T, setup func(w *overWorld, faketui string)) *overWorld {
+	t.Helper()
 	l, path := listen(t)
 	w := &overWorld{t: t, s: startServer(t, Options{SocketPath: path, Environ: env}), path: path}
 	go w.s.Serve(l)
-	ft := faketui(t)
-	w.run("new-session", "-d", "-s", "a", "-x", "80", "-y", "24", "exec "+ft+" -mode keys")
-	w.run("set", "-g", "status-position", "top")
-	w.run("set", "-g", "status-format[0]", "#{p/44/:}tabs#[align=right]Exit")
-	w.run("set", "-g", "pane-border-status", "top")
-	w.run("set", "-g", "pane-border-format", "T#{pane_id}")
-	w.run("split-window", "-h", "-b", "-f", "-d", "-l", "43", "-t", "a", "exec "+ft+" "+sidebar)
+	setup(w, faketui(t))
+	for _, id := range strings.Fields(w.ask("list-panes", "-a", "-F", "#{pane_id}")) {
+		deadline := time.Now().Add(10 * time.Second)
+		for !strings.Contains(w.ask("capture-pane", "-p", "-t", id), "READY") {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s never got ready", id)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 
 	var rec struct{ Caps []string }
 	b, err := os.ReadFile("../../testdata/term/xterm-256color.json")
