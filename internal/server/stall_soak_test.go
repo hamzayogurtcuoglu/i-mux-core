@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hamzayogurtcuoglu/i-mux-core/internal/ipc"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/model"
 )
 
@@ -42,14 +41,14 @@ func TestStallRecovery(t *testing.T) {
 	s := startServer(t, Options{SocketPath: path, Environ: env})
 	go s.Serve(l)
 	run := func(words ...string) {
-		c, r := dial(t, path, ipc.ProtocolVersion)
+		c, r := soakDial(t, path)
 		defer c.Close()
 		if res := command(t, c, r, words...); res.Code != 0 {
 			t.Fatalf("%v: %+v", words, res)
 		}
 	}
 	ask := func(words ...string) {
-		c, r := dial(t, path, ipc.ProtocolVersion)
+		c, r := soakDial(t, path)
 		defer c.Close()
 		_ = command(t, c, r, words...)
 	}

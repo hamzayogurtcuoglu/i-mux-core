@@ -63,6 +63,23 @@ func soakDuration(t *testing.T) time.Duration {
 	return d
 }
 
+// soakDial is dial without its t.Cleanup, for a command's connection, which the caller closes:
+// the soak dials one for every command, and the testing package would keep each of them until
+// the test ends, about 0.4 MiB a minute that the samples counted as the server's.
+func soakDial(t *testing.T, path string) (net.Conn, *ipc.Reader) {
+	t.Helper()
+	c, err := ipc.Dial(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := ipc.Encode(ipc.TypeHello, &ipc.Hello{Protocol: ipc.ProtocolVersion, Cwd: "/"})
+	if err := ipc.WriteFrame(c, f.Type, f.Payload); err != nil {
+		c.Close()
+		t.Fatal(err)
+	}
+	return c, ipc.NewReader(c)
+}
+
 // soakAttach attaches a client to session name and keeps reading what it is sent, until the
 // connection is closed.
 func soakAttach(t *testing.T, path, name string, cols, rows int) net.Conn {
@@ -110,14 +127,14 @@ func TestSoak(t *testing.T) {
 	s := startServer(t, Options{SocketPath: path, Environ: env})
 	go s.Serve(l)
 	run := func(words ...string) {
-		c, r := dial(t, path, ipc.ProtocolVersion)
+		c, r := soakDial(t, path)
 		defer c.Close()
 		if res := command(t, c, r, words...); res.Code != 0 {
 			t.Fatalf("%v: %+v", words, res)
 		}
 	}
 	ask := func(words ...string) {
-		c, r := dial(t, path, ipc.ProtocolVersion)
+		c, r := soakDial(t, path)
 		defer c.Close()
 		_ = command(t, c, r, words...)
 	}
