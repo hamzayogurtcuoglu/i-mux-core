@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("\x1b[?1047h\x1b[0;10H0\x1bX00000000\x1b[000b")
+byte('\x14')
+byte('\x05')

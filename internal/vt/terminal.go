@@ -327,6 +327,11 @@ func (in *input) repeatLast(p *Params) {
 	} else {
 		in.cell.cell.Attr &^= AttrCharset
 	}
+	// The cursor past the right edge (a narrower alternate screen keeps it where it was) makes n
+	// negative: tmux's loop then runs no times.
+	if n <= 0 {
+		return
+	}
 	if len(in.last) == 1 && in.last[0] < 0x7f {
 		gc := in.cell.cell
 		gc.Data, gc.Width = " ", 1
