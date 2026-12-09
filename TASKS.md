@@ -2615,18 +2615,43 @@ i-mux's `make ci` must pass with tmux exactly as before.
 
 ### [ ] C12.14 The server keeps up under the soak
 - **Goal:** the nightly 1-hour soak (`TestSoak`, `-race`) passes again on Linux and macOS.
-- **Details:** it failed two nights in a row (2026-12-05 on Linux, 2026-12-06 on macOS, both
-  before C12.13). On macOS the loop did not answer for over a minute at 45 min; on Linux the
-  event queue filled (18 → 256 of 256), attached clients grew 2 → 21, goroutines 46 → 103, open
-  files 48 → 104 and the heap 64 → 105 MB. The goroutine dump (run 47646942768) shows the loop in
-  `drawDirty` → `drawClient` → `render.Compose` waiting for a pane's `Mu`, while the pane
-  readers hold it parsing 32 KiB of heavy output each (`vt.Terminal.Write`): drawing falls
-  behind the output. The last good night (2026-12-04 04:25 UTC) came before C12.9–C12.11: a
-  lead to check first (bisect with a shorter soak), not a finding. Likely remedies, once the
-  cause is known: hold `Mu` for less (parse in smaller pieces, or swap a parsed copy), and draw
-  less often under heavy output, as tmux does.
-- **Acceptance:** the cause found and shown by a test or a shortened soak that fails before the
-  fix; the nightly soak green on Linux and macOS; `make ci` and the benchmark unchanged.
+- **Details:**
+  - It failed on 2026-12-05 (Linux) and 2026-12-06 (macOS), both on 6ad8eae; on 2026-12-07 both
+    soak jobs passed (that night failed on FuzzTerminal, fixed by 75f323f). From 34 min (Linux)
+    and 26 min (macOS) the event queue stayed full (256 of 256), commands fell from about 110 a
+    minute to 3, attached clients grew to 27 and 85, and about 550 goroutines waited to post
+    events; the macOS dump shows the loop drawing (`drawClient` → `render.Compose`).
+  - The cause, shown under the soak's load with `-race` on one or two CPUs (the speed of the
+    slowest CI nights): the loop is 90–95% busy even when all is well. Two clients come and go
+    every 0.7–1 s whatever the server does, and each arrival resizes its session's window, which
+    re-wraps four panes' 2000-line histories: 520–660 ms of every second, drawing 145–215 ms. Any
+    slowdown (the loop held, or the CPU taken by another process) leaves a backlog of arrivals and
+    departures. A client that has already gone is then attached when its turn comes and drawn (a
+    whole first frame, 45–250 ms each under `-race`) until its removal, posted behind the
+    backlog, gets through: the longer the backlog, the more such clients and the slower the loop,
+    which then never catches up. Runner speed varies fourfold between nights on the same commit
+    (110–473 commands a minute on Linux, 187–559 on macOS); both failures were on the slowest.
+  - The evidence, on exports of 75f323f with counters added: after the loop was held for 60 s on
+    one CPU it was not back after 319 s (and was lost again later), while the same code not
+    drawing gone clients was back in 97 s; on two CPUs, 117 s against 58 s; with another process
+    taking the CPU for 60 s instead, 156 s against 32 s after it stopped (the code as it is
+    collapsed by itself before it). The same 60 s on 6ad336f (before C12.9–C12.11), add6cc3,
+    a5c4c36, 6ad8eae, d5fb8cf and 75f323f: none back within 3 min, all with the same profile, so
+    C12.9–C12.11 are not the cause. Nor are the pane readers holding `Mu`: the loop waits 8–55 ms
+    a second for panes' locks.
+  - The fix: a client whose connection has ended is no longer drawn. The connection's reader
+    marks it the moment it sees the end; drawing it, scheduling its next frame and the output of a
+    frame skip it. It stays attached until the loop handles its removal, as before: the same
+    hooks, and `list-clients` lists it until then.
+  - A possible follow-up, not part of this task: not attaching a client whose connection has
+    ended by the time its attach runs, which would also save its resize.
+- **Acceptance:**
+  - a unit test: a client whose connection ends while the loop is busy is neither drawn nor given
+    a next frame before its removal is handled; it fails on 75f323f;
+  - the shortened soak `TestStallRecovery` (one CPU, `taskset -c 0`, the loop held for 60 s): not
+    back in time on 75f323f, back with the fix;
+  - a full 1-hour `-race` soak passing locally; `make ci`; the benchmark unchanged;
+  - after the push, the nightly soak green on Linux and macOS.
 
 ### [x] C12.15 A bound on a pane's waiting input
 - **Goal:** a program that never reads its input cannot grow the server without limit.
