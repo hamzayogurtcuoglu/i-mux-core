@@ -2697,7 +2697,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   and later input read) and `TestPopupInputPastTheLimit`; each of thirteen mutations fails one of
   them.
 
-### [ ] C12.16 Less memory per pane
+### [x] C12.16 Less memory per pane
 - **Goal:** a filled pane costs closer to tmux's.
 - **Details:**
   - The benchmark (`memory`) measures 30.3 MiB per pane with history-limit 50000 filled, against
@@ -2716,13 +2716,25 @@ i-mux's `make ci` must pass with tmux exactly as before.
     but costs an allocation and 8 bytes more on a line with extended cells: measured on its
     own, kept only if it costs no speed.
   - Not here: an extended cell (RGB colours, wide characters, hyperlinks) takes 40 bytes against
-    tmux's 24, which outweighs the rest for colourful output (about 1300 bytes a line, 59 MiB a
-    full 50000-line pane, for the emulator benchmark's colour stream). A later task.
+    tmux's 24, which outweighs the rest for colourful output. With colourful text (an
+    experiment-only mode of the benchmark: 13 words a line, each in an RGB colour, a 256-colour
+    pair in bold or a curly underline; 43 extended cells a line), a filled history takes about
+    2340 bytes a line of Go heap, and the benchmark measures about 240 MiB a pane against tmux's
+    75 MiB: 3.2×, past the ≤ 2× target. Extended cells of 24 bytes would save about 70 MiB a
+    pane; the rest is the garbage collector's headroom. A later task, for the owner to decide.
 - **Acceptance:**
   - a unit test: a full history keeps no spare lines, and 50000 lines of the benchmark's text
     take at most 476 bytes a line of Go heap;
   - the benchmark's memory per pane lower, with throughput and latency unchanged (5 interleaved
     rounds); `make ci`.
+- **Done:** `Line` is 56 bytes, and `appendLine` grows the lines to just what a full history
+  takes once `append` would grow them past it: 50000 lines of the benchmark's text take 471
+  bytes a line of Go heap, from 489. `TestHistoryMemory` fails on 2bccc33 (280, 1240 and 7320
+  spare lines at history-limit 2000, 10000 and 50000; 489 bytes a line), and with each of three
+  mutations (the old order of `Line`'s fields, no exact growth, the growth's trigger without its
+  margin). The 40-byte `Line` was measured and not kept: on colourful output the emulator took
+  2.9% longer (8 of 10 rounds slower) with 12.7% more allocations, and the throughput end to end
+  0.06 s more (4 of 5 rounds slower).
 
 ### [x] C12.17 A pane under the status line, its first columns shown over it
 - **Goal:** i-mux's tab of a linked computer's window shows that computer's side bar beside

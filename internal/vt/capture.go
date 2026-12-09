@@ -233,7 +233,7 @@ func (gd *Grid) StringCells(px, py, nx int, last *Cell, flags int, links Hyperli
 	if gl == nil {
 		return ""
 	}
-	end := gl.used
+	end := int(gl.used)
 	if flags&StringEmptyCells != 0 {
 		end = len(gl.cells)
 	}

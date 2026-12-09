@@ -148,16 +148,17 @@ type extdEntry struct {
 	link  uint32
 }
 
-// Line is one line of a grid.
+// Line is one line of a grid. A history of 50000 lines is 50000 of them: the fields are in the
+// order that packs them into 56 bytes.
 type Line struct {
 	cells []cellEntry // len(cells) is tmux's cellsize
-	used  int         // cellused: cells written to
 	extd  []extdEntry
+	used  int32 // cellused: cells written to
 	Flags uint16
 }
 
 // Used returns how many cells of the line were written to.
-func (l *Line) Used() int { return l.used }
+func (l *Line) Used() int { return int(l.used) }
 
 // Size returns how many cells the line holds.
 func (l *Line) Size() int { return len(l.cells) }
@@ -406,10 +407,23 @@ func (gd *Grid) RemoveHistory(ny int) {
 	gd.HSize -= ny
 }
 
+// appendLine makes the grid's yy lines yy+1, the new one empty. When append would grow them
+// past what a full history takes (the limit and the screen; append grows long slices by a
+// quarter and a little more), they grow to just that: a full history keeps no spare lines.
+func (gd *Grid) appendLine(yy int) {
+	if full := gd.HLimit + gd.Sy; yy == cap(gd.lines) && yy < full && yy+yy/4+256 >= full {
+		lines := make([]Line, yy+1, full)
+		copy(lines, gd.lines[:yy])
+		gd.lines = lines
+		return
+	}
+	gd.lines = append(gd.lines[:yy], Line{})
+}
+
 // ScrollHistory scrolls the whole screen up a line, into the history.
 func (gd *Grid) ScrollHistory(bg Color) {
 	yy := gd.HSize + gd.Sy
-	gd.lines = append(gd.lines[:yy], Line{})
+	gd.appendLine(yy)
 	gd.emptyLine(yy, bg)
 	gd.HScrolled++
 	gd.lines[gd.HSize].compact()
@@ -429,7 +443,7 @@ func (gd *Grid) ClearHistory() {
 // moving its top line into the history.
 func (gd *Grid) ScrollHistoryRegion(upper, lower int, bg Color) {
 	yy := gd.HSize + gd.Sy
-	gd.lines = append(gd.lines[:yy], Line{})
+	gd.appendLine(yy)
 	// Move the screen down a line to make room for the new history line.
 	copy(gd.lines[gd.HSize+1:], gd.lines[gd.HSize:yy])
 	upper++
@@ -549,8 +563,8 @@ func (gd *Grid) SetCell(px, py int, gc *Cell) {
 	}
 	gd.expandLine(py, px+1, 8)
 	gl := &gd.lines[py]
-	if px+1 > gl.used {
-		gl.used = px + 1
+	if px+1 > int(gl.used) {
+		gl.used = int32(px + 1)
 	}
 	gce := &gl.cells[px]
 	if needExtendedCell(gce, gc) {
@@ -574,8 +588,8 @@ func (gd *Grid) SetCells(px, py int, gc *Cell, s []byte) {
 	}
 	gd.expandLine(py, px+len(s), 8)
 	gl := &gd.lines[py]
-	if px+len(s) > gl.used {
-		gl.used = px + len(s)
+	if px+len(s) > int(gl.used) {
+		gl.used = int32(px + len(s))
 	}
 	for i, c := range s {
 		gce := &gl.cells[px+i]
@@ -673,8 +687,8 @@ func (gd *Grid) MoveCells(dx, px, py, nx int, bg Color) {
 	gd.expandLine(py, dx+nx, 8)
 	gl := &gd.lines[py]
 	copy(gl.cells[dx:dx+nx], gl.cells[px:px+nx])
-	if dx+nx > gl.used {
-		gl.used = dx + nx
+	if dx+nx > int(gl.used) {
+		gl.used = int32(dx + nx)
 	}
 	for xx := px; xx < px+nx; xx++ {
 		if xx >= dx && xx < dx+nx {
@@ -743,13 +757,13 @@ func (gd *Grid) WrapPosition(px, py int) (wx, wy int) {
 	yy := 0
 	for ; yy < py; yy++ {
 		if gd.lines[yy].Flags&LineWrapped != 0 {
-			ax += gd.lines[yy].used
+			ax += int(gd.lines[yy].used)
 		} else {
 			ax = 0
 			ay++
 		}
 	}
-	if px >= gd.lines[yy].used {
+	if px >= int(gd.lines[yy].used) {
 		ax = maxPosition
 	} else {
 		ax += px
@@ -776,13 +790,13 @@ func (gd *Grid) UnwrapPosition(wx, wy int) (px, py int) {
 		for yy < ey && gd.lines[yy].Flags&LineWrapped != 0 {
 			yy++
 		}
-		wx = gd.lines[yy].used
+		wx = int(gd.lines[yy].used)
 	} else {
 		for gd.lines[yy].Flags&LineWrapped != 0 {
-			if wx < gd.lines[yy].used {
+			if wx < int(gd.lines[yy].used) {
 				break
 			}
-			wx -= gd.lines[yy].used
+			wx -= int(gd.lines[yy].used)
 			yy++
 		}
 	}
@@ -829,7 +843,7 @@ func (gd *Grid) reflowJoin(target *Grid, sx, yy, width int, already bool) {
 		to = target.Sy - 1
 	}
 	gl := &target.lines[to]
-	at := gl.used
+	at := int(gl.used)
 
 	lines, want := 0, 0
 	var from *Line
@@ -856,7 +870,7 @@ func (gd *Grid) reflowJoin(target *Grid, sx, yy, width int, already bool) {
 		at++
 
 		from = &gd.lines[line]
-		for want = 1; want < from.used; want++ {
+		for want = 1; want < int(from.used); want++ {
 			from.cell(want, &gc)
 			if width+int(gc.Width) > sx {
 				break
@@ -866,7 +880,7 @@ func (gd *Grid) reflowJoin(target *Grid, sx, yy, width int, already bool) {
 			at++
 		}
 		lines++
-		if !wrapped || want != from.used || width == sx {
+		if !wrapped || want != int(from.used) || width == sx {
 			break
 		}
 	}
@@ -874,11 +888,11 @@ func (gd *Grid) reflowJoin(target *Grid, sx, yy, width int, already bool) {
 		return
 	}
 	gl = &target.lines[to]
-	left := from.used - want
+	left := int(from.used) - want
 	if left != 0 {
 		gd.MoveCells(0, want, yy+lines, left, 8)
 		from.cells = from.cells[:left]
-		from.used = left
+		from.used = int32(left)
 		lines--
 	} else if !wrapped {
 		gl.Flags &^= LineWrapped
@@ -895,13 +909,13 @@ func (gd *Grid) reflowJoin(target *Grid, sx, yy, width int, already bool) {
 
 func (gd *Grid) reflowSplit(target *Grid, sx, yy, at int) {
 	gl := &gd.lines[yy]
-	used := gl.used
+	used := int(gl.used)
 	flags := gl.Flags
 	var gc Cell
 
 	var lines int
 	if gl.Flags&LineExtended == 0 {
-		lines = 1 + (gl.used-1)/sx
+		lines = 1 + (int(gl.used)-1)/sx
 	} else {
 		lines = 2
 		width := 0
@@ -936,7 +950,7 @@ func (gd *Grid) reflowSplit(target *Grid, sx, yy, at int) {
 	}
 
 	gl.cells = gl.cells[:at]
-	gl.used = at
+	gl.used = int32(at)
 	gl.Flags |= LineWrapped
 	target.lines[first] = *gl
 	reflowDead(gl)
@@ -960,10 +974,10 @@ func (gd *Grid) Reflow(sx int) {
 		}
 		at, width := 0, 0
 		if gl.Flags&LineExtended == 0 {
-			width = gl.used
+			width = int(gl.used)
 			at = min(width, sx)
 		} else {
-			for i := 0; i < gl.used; i++ {
+			for i := 0; i < int(gl.used); i++ {
 				gl.cell(i, &gc)
 				if at == 0 && width+int(gc.Width) > sx {
 					at = i
