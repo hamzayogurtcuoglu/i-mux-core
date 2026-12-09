@@ -2795,7 +2795,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   each of 16 mutations fails one of them; five times in a row under the race detector.
   `confirm-before` is not in the engine yet (C12.8).
 
-### [ ] C12.18 The socket first, as tmux 3.8
+### [x] C12.18 The socket first, as tmux 3.8
 - **Goal:** a slow config (a sourced file's `run-shell`, a starved machine) delays the command of
   the client that started the server, not the server's socket, as in tmux 3.8.
 - **Details:**
@@ -2842,6 +2842,17 @@ i-mux's `make ci` must pass with tmux exactly as before.
   - Mutation checks; every existing test; `make ci`; the benchmark's startup (12 alternating
     rounds) and full set (5 rounds) not worse.
 - **Depends on:** C2.3, C3.11, C8.4.
+- **Done:** `listenAndLoad` (`internal/cli/start.go`, for Unix and Windows) listens, starts the
+  config (`Server.StartConfig`, the server loading from then), serves and says `listening`; it says
+  `ready` once the config has loaded. `waitStarted` waits up to 5 s for the first and with no limit
+  for the second. While the config loads the server does not exit (`loading`); once it has loaded
+  it holds for its starting client again (`holdForClient`, the earlier hold cancelled). With the
+  probe's config the engine answers as tmux 3.8 does: the socket after 19 ms, the starting `new
+  -d` after 2.0 s with window 5, a second client at once. Tests: `TestSocketBeforeConfig` (fails on
+  f964a53: no server listening 2 s after the start), `TestConfigLoadKeepsServer`, the difftest
+  `startorder`; each of five mutations (no loading flag, no hold after the load, the first hold
+  not cancelled, the starting client not waiting for `ready`, the socket after the config) fails
+  one of them.
 
 ---
 

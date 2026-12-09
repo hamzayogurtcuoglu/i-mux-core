@@ -171,16 +171,26 @@ func (s *Server) handle(c net.Conn) {
 	}
 }
 
-// LoadConfig runs a config file's commands (in the loop): tmux's -f, before the first client's
-// command. A missing file is not an error. It returns the errors, which tmux shows to the first
-// client that attaches (task C3).
-func (s *Server) LoadConfig(path string) []string {
+// LoadConfig runs a config file's commands (in the loop): tmux's -f, before the command of the
+// client that started the server, while the server already listens and serves any other client
+// (C12.18). It returns once the config has loaded, with its errors, which tmux shows to the
+// first client that attaches (task C3); see StartConfig.
+func (s *Server) LoadConfig(path string) []string { return <-s.StartConfig(path) }
+
+// StartConfig starts loading a config file and returns at once; the channel gives the file's
+// errors once it has loaded. A missing file is not an error. The server does not exit from the
+// call until the config has loaded, and then holds for its client again (HoldForClient): the
+// client that started it connects only then.
+func (s *Server) StartConfig(path string) <-chan []string {
+	done := make(chan []string, 1)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		done <- nil
+		return done
 	}
 	if err != nil {
-		return []string{path + ": " + err.Error()}
+		done <- []string{path + ": " + err.Error()}
+		return done
 	}
 	env := func(name string) (string, bool) {
 		for _, kv := range s.opts.Environ {
@@ -199,20 +209,32 @@ func (s *Server) LoadConfig(path string) []string {
 	var causes []string
 	finished := make(chan struct{})
 	if err := s.Do(func(_ *model.Tree) {
+		s.loading = true
 		commands.RunConfigAsync(s, path, string(b), cmdlang.Options{Env: env, Home: home}, func(c []string) {
 			causes = c
 			close(finished)
 		})
 	}); err != nil {
-		return []string{err.Error()}
+		done <- []string{err.Error()}
+		return done
 	}
-	// The file's commands may wait for jobs; the config is loaded once they are done.
-	select {
-	case <-finished:
-	case <-s.done:
-	}
-	// tmux shows them in the first attached client's view mode (cfg_show_causes), which
-	// comes with copy mode (task C4.8); they are kept until then.
-	_ = s.Do(func(*model.Tree) { s.cfgCauses = append(s.cfgCauses, causes...) })
-	return causes
+	go func() {
+		// The file's commands may wait for jobs; the config is loaded once they are done.
+		select {
+		case <-finished:
+		case <-s.done:
+		}
+		// tmux shows them in the first attached client's view mode (cfg_show_causes), which
+		// comes with copy mode (task C4.8); they are kept until then.
+		_ = s.Do(func(*model.Tree) {
+			s.cfgCauses = append(s.cfgCauses, causes...)
+			s.loading = false
+			if s.opts.HoldForClient {
+				s.holdForClient()
+			}
+			s.checkExit()
+		})
+		done <- causes
+	}()
+	return done
 }

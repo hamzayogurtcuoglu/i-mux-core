@@ -1,0 +1,8 @@
+# The socket first (C12.18): the command of the client that starts the server runs once its
+# config has loaded, a slow run-shell included. (The harness runs each command to its end, one
+# after another, so another client's command during the load is checked by internal/cli's
+# TestSocketBeforeConfig and recorded in COMPATIBILITY.md.)
+conf startorder.conf
+run new-session -d -s x 'exec cat'
+run list-windows -t x -F '#{window_index}' ; show -gv @a ; show -gv @b
+run kill-server

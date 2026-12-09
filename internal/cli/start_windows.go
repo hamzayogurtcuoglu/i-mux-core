@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -127,7 +126,8 @@ func getLock(path string) (f *os.File, waited bool) {
 }
 
 // startServer runs `imux-core __server`, with no console and in a process group of its own,
-// and waits for it to say it listens.
+// and waits for it to say it listens, then, once its config has loaded, that it is ready
+// (C12.18).
 func startServer(path, config string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -174,19 +174,7 @@ func startServer(path, config string) error {
 	}
 	go func() { _ = cmd.Wait() }()
 
-	_ = r.SetReadDeadline(time.Now().Add(startTimeout))
-	line, err := bufio.NewReader(r).ReadString('\n')
-	msg := strings.TrimSpace(line)
-	switch {
-	case msg == "ready":
-		return nil
-	case msg != "":
-		return errors.New(msg)
-	case errors.Is(err, os.ErrDeadlineExceeded):
-		return fmt.Errorf("server did not start within %v", startTimeout)
-	default:
-		return errors.New("server exited unexpectedly")
-	}
+	return waitStarted(r)
 }
 
 // serverLog opens the server's log file when IMUX_CORE_LOG is set, else nil.
@@ -235,11 +223,7 @@ func runServer(g globals, stderr io.Writer) int {
 	}
 	s := server.New(server.Options{SocketPath: path, Environ: os.Environ(), HoldForClient: true})
 	go s.Run()
-	if g.config != "" {
-		_ = s.LoadConfig(g.config) // the server keeps the errors for the first client
-	}
-	l, err := ipc.Listen(path)
-	if err != nil {
+	if err := listenAndLoad(s, path, g.config, readyFile); err != nil {
 		s.Shutdown()
 		var pe *os.PathError
 		if errors.As(err, &pe) {
@@ -247,11 +231,6 @@ func runServer(g globals, stderr io.Writer) int {
 		}
 		return fail(fmt.Sprintf("error creating %s (%v)", path, err))
 	}
-	if readyFile != nil {
-		fmt.Fprintln(readyFile, "ready")
-		_ = readyFile.Close()
-	}
-	go s.Serve(l)
 	<-s.Done()
 	s.WaitClients(2 * time.Second)
 	return 0

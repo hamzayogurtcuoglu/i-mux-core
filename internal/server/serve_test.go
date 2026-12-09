@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +99,54 @@ func TestHoldForClient(t *testing.T) {
 	// The socket is left, as tmux leaves it.
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("socket: %v", err)
+	}
+}
+
+// TestConfigLoadKeepsServer (C12.18): the startup config loads while the server serves. While
+// it loads, the server does not end, though it has no session and a client has come and gone;
+// once it has loaded, the server holds for its starting client again, then ends with none. The
+// config's errors are kept for the first client.
+func TestConfigLoadKeepsServer(t *testing.T) {
+	// The config's job waits for the test's gate, or for its directory to go (a failed test).
+	dir := t.TempDir()
+	gate := filepath.Join(dir, "gate")
+	conf := filepath.Join(dir, "c.conf")
+	text := "has-session -t nosuch\nrun-shell 'while [ ! -e " + gate + " ] && [ -d " + dir + " ]; do sleep 0.01; done'\n"
+	if err := os.WriteFile(conf, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, path := listen(t)
+	s := startServer(t, Options{SocketPath: path, Environ: env, HoldForClient: true, HoldTimeout: time.Second})
+	loaded := s.StartConfig(conf)
+	go s.Serve(l)
+
+	c, r := dial(t, path, ipc.ProtocolVersion)
+	if res := command(t, c, r, "has-session"); res.Code != 1 {
+		t.Errorf("has-session with no session: %+v", res)
+	}
+	c.Close()
+	if ended(s, 300*time.Millisecond) {
+		t.Fatal("the server ended while its config loaded, a client having come and gone")
+	}
+
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var causes []string
+	select {
+	case causes = <-loaded:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the config did not load")
+	}
+	// Past the first hold's end, too: the hold starts again once the config has loaded.
+	if ended(s, 800*time.Millisecond) {
+		t.Fatal("the server ended as its config loaded, before its client could come")
+	}
+	if !ended(s, 5*time.Second) {
+		t.Fatal("the server outlived its hold with no client and no session")
+	}
+	if len(causes) != 1 || !strings.HasSuffix(causes[0], "c.conf:1: no current target") || !slices.Equal(s.cfgCauses, causes) {
+		t.Errorf("the config's errors: returned %q, kept %q", causes, s.cfgCauses)
 	}
 }
 

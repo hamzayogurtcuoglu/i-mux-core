@@ -91,7 +91,12 @@ type Server struct {
 	accepted atomic.Int32
 	attached []*attachedClient // the attached ones, in the order they attached
 	held     bool              // HoldForClient, until the first client
-	killed   bool              // kill-server
+	// holdTimer ends the hold (HoldTimeout); armed again once the startup config has loaded.
+	holdTimer *time.Timer
+	// loading is set while the startup config loads (StartConfig): the server does not exit
+	// then, as tmux's does not while its first client waits for the config (C12.18).
+	loading bool
+	killed  bool // kill-server
 	// mouseSeq counts the clients' mouse reports: which client's is the latest (drag-item).
 	mouseSeq uint64
 
@@ -213,12 +218,7 @@ func (s *Server) paneResized(p *model.Pane) {
 func (s *Server) Run() {
 	defer close(s.done)
 	if s.held {
-		time.AfterFunc(s.opts.HoldTimeout, func() {
-			s.post(func() {
-				s.held = false
-				s.checkExit()
-			})
-		})
+		s.holdForClient()
 	}
 	for {
 		select {
@@ -568,10 +568,31 @@ func (s *Server) CloseWindow(w *model.Window) {
 // checkExit ends the server when it has no session and no client, as tmux's exit-empty does,
 // or once kill-server has run.
 func (s *Server) checkExit() {
-	// A connected client keeps the server up (tmux's server_loop), counted from its accept.
-	if s.killed || (s.tree.Empty() && s.clients == 0 && s.accepted.Load() == 0 && !s.held) {
+	// A connected client keeps the server up (tmux's server_loop), counted from its accept, and
+	// so does the startup config while it loads: tmux's first client is connected meanwhile.
+	if s.killed || (s.tree.Empty() && s.clients == 0 && s.accepted.Load() == 0 && !s.held && !s.loading) {
 		s.exiting = true
 	}
+}
+
+// holdForClient keeps the server up, though it has no session, until a client has connected
+// or HoldTimeout has passed: the client that started it is on its way (in the loop).
+func (s *Server) holdForClient() {
+	s.held = true
+	if s.holdTimer != nil {
+		s.holdTimer.Stop()
+	}
+	var t *time.Timer
+	t = time.AfterFunc(s.opts.HoldTimeout, func() {
+		s.post(func() {
+			if s.holdTimer != t {
+				return // held again since
+			}
+			s.held = false
+			s.checkExit()
+		})
+	})
+	s.holdTimer = t
 }
 
 // shutdown tells the attached clients the server is going and kills every pane's program (in

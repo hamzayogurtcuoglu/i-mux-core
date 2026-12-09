@@ -299,6 +299,67 @@ func TestConfigBeforeFirstCommand(t *testing.T) {
 	w.must("has-session", "-t", "second")
 }
 
+// TestSocketBeforeConfig (C12.18): the server listens before its config has loaded, as tmux
+// 3.8's does. The command of the client that started it runs after the config; any other
+// client's runs at once, with the config as far as it has run; one that comes and goes
+// meanwhile does not end the server, which has no session yet.
+func TestSocketBeforeConfig(t *testing.T) {
+	w := newWorld(t)
+	// The config's job waits for the test's gate, or for its directory to go (a failed test).
+	gate := filepath.Join(w.dir, "gate")
+	slow := filepath.Join(w.dir, "slow.conf")
+	text := fmt.Sprintf("set -g @a before\nrun-shell 'while [ ! -e %s ] && [ -d %s ]; do sleep 0.01; done'\n"+
+		"set -g @b after\nset -g base-index 5\n", gate, w.dir)
+	if err := os.WriteFile(slow, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(w.dir, "c.conf")
+	if err := os.WriteFile(conf, []byte("source-file "+slow+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	started := make(chan result, 1)
+	go func() {
+		started <- w.runArgs("-S", w.socket, "-f", conf, "new-session", "-d", "-s", "x", "exec sleep 100")
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for !w.listening() {
+		if time.Now().After(deadline) {
+			t.Fatal("no server listening 2 s after the start, its config waiting")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r := w.run("show", "-gv", "@a"); r.code != 0 || r.out != "before\n" {
+		t.Errorf("show -gv @a while the config loads: %+v", r)
+	}
+	if r := w.run("show", "-gv", "@b"); r.code == 0 {
+		t.Errorf("show -gv @b while the config loads: %+v, want it not set yet", r)
+	}
+	select {
+	case r := <-started:
+		t.Fatalf("the starting client's command ran before the config had loaded: %+v", r)
+	default:
+	}
+	if !w.listening() {
+		t.Fatal("the server ended while its config loaded, after a client came and went")
+	}
+
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-started:
+		if r.code != 0 {
+			t.Fatalf("new-session from the starting client: %+v", r)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the starting client's command did not run once the config had loaded")
+	}
+	if r := w.run("list-windows", "-t", "x", "-F", "#{window_index}"); r.out != "5\n" {
+		t.Errorf("the starting client's session, its window numbered %q, want the config's 5", r.out)
+	}
+}
+
 func TestKillServerAndSignal(t *testing.T) {
 	w := newWorld(t)
 	w.session("a")
