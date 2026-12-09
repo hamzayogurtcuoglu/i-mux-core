@@ -2631,10 +2631,28 @@ i-mux's `make ci` must pass with tmux exactly as before.
 ### [ ] C12.15 A bound on a pane's waiting input
 - **Goal:** a program that never reads its input cannot grow the server without limit.
 - **Details:** since C12.13 a PTY's input waits in memory until the program reads it, without a
-  limit, as in tmux. Keep a limit (several MiB) past which more input is dropped, and the pane
-  marked so (a message, as tmux has none); never block the loop.
-- **Acceptance:** a unit test: input past the limit to a program that does not read is dropped,
-  memory stays bounded, input under it arrives whole and in order.
+  limit, as in tmux (checked with the pinned tmux 3.8: sixteen 8 MiB pastes into a program that
+  does not read grew its server by 133 MB). Keep a limit past which more input is dropped, and
+  the pane marked so (a message, as tmux has none); never block the loop.
+  - The limit is 64 MiB of input waiting for one program, a pane's or a popup's: what was
+    written to it and not yet given to its PTY. The PTY is given it in pieces of 64 KiB, so what
+    waits falls as the program reads. A paste reaches the program in one write, all of it waiting
+    before the program reads any: 64 MiB lets a paste of several MiB arrive whole, with room to
+    spare, while a program that never reads holds no more than that (a filled pane's history
+    takes about 30 MiB).
+  - A write that would take what waits past the limit is dropped whole (a paste over 64 MiB
+    too), so a key, a report or a paste arrives whole or not at all; a write that fits is kept,
+    in order. A write returns at once either way: the loop never waits.
+  - The first write dropped after one that was kept shows a message for `display-time` on the
+    clients attached to the pane's session: `Input to pane %N dropped: its program is not
+    reading` (a popup's: `Input to the popup dropped: its program is not reading`, on its
+    client). Once for each overflow: the drops after it show nothing until a write is kept
+    again. No format or option (COMPATIBILITY.md K14).
+- **Acceptance:** unit tests: input past the limit to a program that does not read is dropped and
+  memory stays bounded, input under it arrives whole and in order, the message shows once for
+  each overflow; an 8 MiB `paste-buffer` into a program that reads arrives whole and in order;
+  the loop answers (`display -p`) while input is dropped; a program that starts reading gets
+  what was kept, then later input.
 
 ### [ ] C12.16 Less memory per pane
 - **Goal:** a filled pane costs closer to tmux's.

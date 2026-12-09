@@ -165,6 +165,11 @@ The loop reads screen state, for formats and rendering, under the same mutex. Re
 emulator must send to the program (DA, DSR, OSC 10/11 colour queries) are written back to the
 PTY by the reader goroutine.
 
+A program's input (keys, pastes, reports, those replies) is kept in memory and written to its PTY
+by a goroutine of the PTY's own, in order, so a write returns at once and a program that does not
+read never holds the loop (C12.13). No more than 64 MiB waits for one program: past that a write
+is dropped whole, and the clients are told (C12.15, COMPATIBILITY.md K14).
+
 A pane whose program exits:
 - stays as a dead pane when `remain-on-exit` is on, with `pane_dead`, `pane_dead_status` and
   `pane_dead_signal` set, and fires `pane-died`;

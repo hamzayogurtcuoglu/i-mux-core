@@ -522,7 +522,8 @@ the client's terminal, a paste, `send-keys`' keys, focus and theme reports) reac
 one write, as tmux's bufferevent sends it once its loop turns: `hi` typed at once is one read of
 `hi`, not `h` then `i`. Programs that tell a paste from typing by how input comes see what they
 see under tmux. The popups difftest (`testdata/diff/popups.txt`) shows tmux's chunk;
-`internal/server`'s `TestTypedKeysReachPaneTogether` checks the engine's.
+`internal/server`'s `TestTypedKeysReachPaneTogether` checks the engine's. Input waits in memory
+until the program reads it, as in tmux, but no more than 64 MiB of it (K14).
 
 ### Key names
 
@@ -810,5 +811,6 @@ tmux, and in `%COMSPEC% /d /s /c` on Windows (E14).
 | K11 | Windows: the engine sees what ConPTY's console host makes of a pane's output, not the bytes: the modes a program sets inside it (scroll region, origin, insert, wrap, cursor keys, keypad) are not in the pane's formats, tabs come as spaces, the line-drawing set as Unicode box drawing, attributes as the console host keeps them (faint, and some RGB foregrounds, are lost), and blanks at the end of a line are not written. What the pane shows is the same; `capture-pane -e` and those formats differ from tmux's | ConPTY's own behaviour (E12); `internal/vt/fixture_conpty_windows_test.go` compares the visible screen of every VT fixture, on build 26200 |
 | K12 | Windows: where the console host itself handles a sequence otherwise than tmux, the pane shows the console host's result: the alternate screens 47 and 1047; LNM (20), DECSTR, HPR, VPR, CHT and DECCOLM; REP past the end of the line (it wraps); inserting and deleting lines outside the scroll region; the cursor after writing the last column; custom tab stops; invalid UTF-8 | The console host's emulation (E12): fixtures `altscreen-47`, `alternate-narrow-write`, `cursor-move`, `csi-ignored`, `modes-deccolm`, `edit-chars`, `edit-lines`, `cursor-pending-wrap`, `tabs-stops`, `utf8-invalid` |
 | K13 | Windows: after a resize a pane shows the console host's reflow of its window, and the lines that had scrolled into the pane's history are not reflowed with it (ConPTY gives the engine no history) | ConPTY's own behaviour (E12): fixture `reflow-history` |
+| K14 | No more than 64 MiB of input waits for a program, a pane's or a popup's, that does not read it: a write that would take what waits past that (a key, a report, a paste) is dropped whole, and the first one dropped after one that was kept shows `Input to pane %N dropped: its program is not reading` on the clients attached to the pane's session (a popup's: `Input to the popup dropped: its program is not reading`, on its client). tmux keeps all of it: sixteen 8 MiB pastes into a program that does not read grew tmux 3.8's server by 133 MB | A program that never reads (busy, or waiting for the server itself) must not grow the server without limit (C12.15); tested by `internal/pty`'s `TestInputLimit` and `TestWriteToProgramNotReadingIsBounded`, and `internal/server`'s `TestInputPastTheLimit` |
 
 New rows are added only with a test showing the difference and a reason.
