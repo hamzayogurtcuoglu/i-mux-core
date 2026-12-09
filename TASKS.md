@@ -2613,7 +2613,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   program in raw mode, as a full-screen program is: without the fix the write waits, on macOS
   too) and `TestConPTYWriteToProgramNotReading` (Windows CI: the pipe's write waited in every run).
 
-### [ ] C12.14 The server keeps up under the soak
+### [x] C12.14 The server keeps up under the soak
 - **Goal:** the nightly 1-hour soak (`TestSoak`, `-race`) passes again on Linux and macOS.
 - **Details:**
   - It failed on 2026-12-05 (Linux) and 2026-12-06 (macOS), both on 6ad8eae; on 2026-12-07 both
@@ -2652,6 +2652,14 @@ i-mux's `make ci` must pass with tmux exactly as before.
     back in time on 75f323f, back with the fix;
   - a full 1-hour `-race` soak passing locally; `make ci`; the benchmark unchanged;
   - after the push, the nightly soak green on Linux and macOS.
+- **Done:** the connection's reader marks the client `closed` (an atomic) the moment the
+  connection ends, before it posts the removal; `drawDirty` neither draws such a client nor
+  schedules its next frame, and `drawClient` (drawAfter's timer included) skips it; its removal
+  is unchanged. `TestGoneClientNotDrawn` (the loop held with its queue full, the reader waiting
+  to post the removal) fails on 75f323f (drawn at the turn's end and by its timer, and given a
+  next frame); each of four mutations (no mark, the mark after the post, no check in
+  `drawDirty`, none in `drawClient`) fails it. `TestStallRecovery` (soak tag), on one CPU with
+  the loop held for 60 s: 75f323f not back within 150 s, the fix back after 104 s.
 
 ### [x] C12.15 A bound on a pane's waiting input
 - **Goal:** a program that never reads its input cannot grow the server without limit.

@@ -2,6 +2,7 @@ package server
 
 import (
 	"net"
+	"sync/atomic"
 	"time"
 
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/format"
@@ -31,6 +32,9 @@ type attachedClient struct {
 	env      map[string]string // the client's environment (tmux's c->environ)
 	last     *model.Session    // the session shown before (client_last_session)
 	gone     bool              // detached or exited: nothing more is sent
+	// closed is set by the connection's reader once the connection has ended: the client is no
+	// longer drawn, though it stays attached until the loop handles its removal (C12.14).
+	closed atomic.Bool
 	// xpixel and ypixel are a cell of the client's terminal in pixels, 0 when it does not say
 	// (tmux's tty->xpixel and tty->ypixel).
 	xpixel, ypixel int
@@ -255,7 +259,10 @@ func (s *Server) serveAttached(conn net.Conn, r *ipc.Reader, c *attachedClient) 
 			s.post(func() { s.clientInput(c, b) })
 		}
 	}
-	// The client went away (or its connection was closed after it was told to go).
+	// The client went away (or its connection was closed after it was told to go). From now on
+	// it is not drawn, though it stays attached until the loop removes it: behind a backlog, its
+	// frames kept a busy server from catching up (C12.14).
+	c.closed.Store(true)
 	s.post(func() {
 		if s.itemClientGone(c); !c.gone {
 			c.gone = true

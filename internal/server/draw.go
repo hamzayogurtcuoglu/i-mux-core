@@ -96,7 +96,7 @@ func (s *Server) drawDirty() {
 	s.dirty = false
 	now := s.opts.Now()
 	for _, c := range s.attached {
-		if c.gone || !c.draw.dirty || c.draw.scheduled {
+		if c.gone || c.closed.Load() || !c.draw.dirty || c.draw.scheduled {
 			continue
 		}
 		if wait := FrameInterval - now.Sub(c.draw.lastDraw); wait > 0 {
@@ -122,7 +122,7 @@ func (s *Server) drawAfter(c *attachedClient, d time.Duration) {
 
 // drawClient draws a client's frame now.
 func (s *Server) drawClient(c *attachedClient) {
-	if c.gone {
+	if c.gone || c.closed.Load() {
 		return
 	}
 	now := s.opts.Now()
