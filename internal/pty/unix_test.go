@@ -4,6 +4,7 @@ package pty
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"os"
 	"runtime"
@@ -20,7 +21,16 @@ var testEnv = []string{"PATH=/usr/bin:/bin", "TERM=xterm", "LANG=C"}
 
 func startSh(t *testing.T, u *Unix, script string) Proc {
 	t.Helper()
-	p, err := u.Start(Spec{Argv: []string{"/bin/sh", "-c", script}, Env: testEnv, Dir: "/", Cols: 80, Rows: 24})
+	return startSpec(t, u, shSpec(script))
+}
+
+func shSpec(script string) Spec {
+	return Spec{Argv: []string{"/bin/sh", "-c", script}, Env: testEnv, Dir: "/", Cols: 80, Rows: 24}
+}
+
+func startSpec(t *testing.T, u *Unix, spec Spec) Proc {
+	t.Helper()
+	p, err := u.Start(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,5 +334,66 @@ func TestWriteToProgramNotReading(t *testing.T) {
 	_ = p.Close()
 	if _, err := p.Write([]byte("b")); err == nil {
 		t.Fatal("a write after Close succeeded")
+	}
+}
+
+// TestWriteToProgramNotReadingIsBounded (C12.15): past InputLimit, input to a program that never
+// reads is dropped, at once, and memory stays bounded; InputDropped is called once for each
+// overflow.
+func TestWriteToProgramNotReadingIsBounded(t *testing.T) {
+	drops := 0
+	spec := shSpec("stty raw -echo; echo ready; exec sleep 600")
+	spec.InputDropped = func() { drops++ }
+	p := startSpec(t, &Unix{}, spec)
+	expect(t, lines(p), "ready")
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	chunk := []byte(strings.Repeat("a", 1<<20))
+	kept, dropped, overflows := 0, 0, 0
+	done := make(chan error, 1)
+	go func() {
+		last := error(nil)
+		for range 3 * InputLimit / len(chunk) {
+			n, err := p.Write(chunk)
+			switch {
+			case err == nil:
+				kept += n
+			case errors.Is(err, ErrInputDropped):
+				dropped++
+				if last == nil {
+					overflows++
+				}
+			default:
+				done <- err
+				return
+			}
+			last = err
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a write waited for a program that does not read")
+	}
+	if waiting := p.(*unixProc).in.waitingNow(); waiting > InputLimit {
+		t.Errorf("%d MiB wait, more than the limit", waiting>>20)
+	}
+	if kept < InputLimit-len(chunk) || dropped == 0 {
+		t.Errorf("%d MiB kept, %d writes of 1 MiB dropped", kept>>20, dropped)
+	}
+	if drops != overflows {
+		t.Errorf("InputDropped called %d times for %d overflows", drops, overflows)
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	grew := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+	t.Logf("%d MiB kept, %d writes of 1 MiB dropped, the heap grew by %d MiB", kept>>20, dropped, grew>>20)
+	if grew > InputLimit*3/2 {
+		t.Errorf("the heap grew by %d MiB for %d MiB written", grew>>20, 3*InputLimit>>20)
 	}
 }

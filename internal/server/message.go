@@ -1,10 +1,12 @@
 package server
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/commands"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/format"
+	"github.com/hamzayogurtcuoglu/i-mux-core/internal/model"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/status"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/vt"
 )
@@ -94,4 +96,32 @@ func (s *Server) messageLines(c *attachedClient) [][]vt.Cell {
 		lines = s.statusLines(c)
 	}
 	return status.MessageLines(ctx, c.session.Options, c.tty.Sx, lines, c.message.text, c.message.ignoreStyles)
+}
+
+// inputDroppedMessage is the message for input dropped past pty.InputLimit (C12.15); tmux has
+// none, as it keeps all of it.
+const inputDroppedMessage = "Input to %s dropped: its program is not reading"
+
+// inputDropped tells the clients attached to a pane's session that input to the pane was
+// dropped: its program has not read pty.InputLimit of it. The PTY calls for it once for each
+// overflow, at the first write it drops after one it kept.
+func (s *Server) inputDropped(p *model.Pane) {
+	if _, ok := s.panes[p]; !ok || p.Window == nil {
+		return
+	}
+	msg := fmt.Sprintf(inputDroppedMessage, fmt.Sprintf("pane %%%d", p.ID))
+	for _, c := range s.attached {
+		if !c.gone && c.session == p.Window.Session() {
+			s.ShowMessage(c.name, msg, commands.MessageOptions{Delay: -1, IgnoreStyles: true})
+		}
+	}
+}
+
+// popupInputDropped is inputDropped for a popup's program: its client is told.
+func (s *Server) popupInputDropped(pd *popup) {
+	if pd == nil || pd.gone {
+		return
+	}
+	msg := fmt.Sprintf(inputDroppedMessage, "the popup")
+	s.ShowMessage(pd.c.name, msg, commands.MessageOptions{Delay: -1, IgnoreStyles: true})
 }

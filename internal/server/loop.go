@@ -370,6 +370,8 @@ func (s *Server) Spawn(p *model.Pane, spec pty.Spec) error {
 		// spawn_pane: the pane's size in pixels, from its window's cell.
 		spec.XPixel, spec.YPixel = w.XPixel, w.YPixel
 	}
+	// Called by whichever goroutine wrote (C12.15): the loop shows the message later.
+	spec.InputDropped = func() { go s.post(func() { s.inputDropped(p) }) }
 	proc, err := s.opts.PTY.Start(spec)
 	var ee *exec.Error
 	var pe *fs.PathError

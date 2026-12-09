@@ -2628,7 +2628,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **Acceptance:** the cause found and shown by a test or a shortened soak that fails before the
   fix; the nightly soak green on Linux and macOS; `make ci` and the benchmark unchanged.
 
-### [ ] C12.15 A bound on a pane's waiting input
+### [x] C12.15 A bound on a pane's waiting input
 - **Goal:** a program that never reads its input cannot grow the server without limit.
 - **Details:** since C12.13 a PTY's input waits in memory until the program reads it, without a
   limit, as in tmux (checked with the pinned tmux 3.8: sixteen 8 MiB pastes into a program that
@@ -2653,6 +2653,16 @@ i-mux's `make ci` must pass with tmux exactly as before.
   each overflow; an 8 MiB `paste-buffer` into a program that reads arrives whole and in order;
   the loop answers (`display -p`) while input is dropped; a program that starts reading gets
   what was kept, then later input.
+- **Done:** `InputLimit` and `ErrInputDropped` in internal/pty: `input` counts what waits (its
+  buffer and the piece under way, given to the PTY 64 KiB at a time) and drops a write that would
+  take it past the limit; `Spec.InputDropped` is called at the first drop after a kept write. The
+  server's `inputDropped` and `popupInputDropped` show the message. Tests: `TestInputLimit`,
+  `TestInputPieces`, `TestWriteToProgramNotReadingIsBounded` (a real PTY: 192 MiB written, 64 MiB
+  kept, the heap 68 MiB larger), `TestConPTYWriteToProgramNotReadingIsBounded` (run on Windows 11
+  through WSL), `TestPasteArrivesWhole`, `TestInputPastTheLimit` (eight 8 MiB pastes kept,
+  twelve dropped, one message, the loop answering, the heap 76 MiB larger; then all that was kept
+  and later input read) and `TestPopupInputPastTheLimit`; each of thirteen mutations fails one of
+  them.
 
 ### [ ] C12.16 Less memory per pane
 - **Goal:** a filled pane costs closer to tmux's.

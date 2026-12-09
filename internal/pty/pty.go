@@ -20,6 +20,10 @@ type Spec struct {
 	// XPixel and YPixel are a cell's size in pixels; the PTY's size in pixels is the cells'
 	// (tmux's ws_xpixel and ws_ypixel), or 0 when they are 0.
 	XPixel, YPixel int
+	// InputDropped, when set, is called when the program's input starts being dropped: at the
+	// first write past InputLimit after one that was kept (C12.15). It is called by the goroutine
+	// that wrote, and must not wait.
+	InputDropped func()
 }
 
 // ExitStatus is how a program ended: with an exit code, or (Unix) killed by a signal, as

@@ -82,7 +82,7 @@ func (*ConPTY) Start(spec Spec) (Proc, error) {
 		out:  os.NewFile(uintptr(outR), "conpty-out"),
 		done: make(chan struct{}),
 	}
-	p.inQ = newInput(p.in)
+	p.inQ = newInput(p.in, InputLimit, spec.InputDropped)
 	if err := p.spawn(path, spec); err != nil {
 		p.inQ.close()
 		p.closePseudoConsole()

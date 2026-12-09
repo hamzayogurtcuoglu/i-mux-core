@@ -166,6 +166,9 @@ func (s *Server) DisplayPopup(spec commands.PopupSpec, done func(status int)) bo
 
 	proc := spec.Proc
 	proc.Cols, proc.Rows = jx, jy
+	var pd *popup
+	// Called by whichever goroutine wrote (C12.15): the loop shows the message later.
+	proc.InputDropped = func() { go s.post(func() { s.popupInputDropped(pd) }) }
 	p, err := s.opts.PTY.Start(proc)
 	var ee *exec.Error
 	var pe *fs.PathError
@@ -176,7 +179,7 @@ func (s *Server) DisplayPopup(spec commands.PopupSpec, done func(status int)) bo
 	if err != nil {
 		return false
 	}
-	pd := &popup{
+	pd = &popup{
 		c: c, flags: spec.Flags, title: spec.Title, style: spec.Style, borderStyle: spec.BorderStyle,
 		lines: lines, px: spec.X, py: spec.Y, sx: spec.W, sy: spec.H,
 		ppx: spec.X, ppy: spec.Y, psx: spec.W, psy: spec.H,

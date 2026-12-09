@@ -4,6 +4,7 @@ package pty
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -67,7 +68,12 @@ func (o *output) wait(t *testing.T, want string) {
 
 func start(t *testing.T, argv ...string) Proc {
 	t.Helper()
-	p, err := New().Start(Spec{Argv: argv, Env: os.Environ(), Dir: os.TempDir(), Cols: 80, Rows: 24})
+	return startSpec(t, Spec{Argv: argv, Env: os.Environ(), Dir: os.TempDir(), Cols: 80, Rows: 24})
+}
+
+func startSpec(t *testing.T, spec Spec) Proc {
+	t.Helper()
+	p, err := New().Start(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,5 +307,58 @@ func TestConPTYWriteToProgramNotReading(t *testing.T) {
 	_ = p.Close()
 	if _, err := p.Write([]byte("b")); err == nil {
 		t.Fatal("a write after Close succeeded")
+	}
+}
+
+// TestConPTYWriteToProgramNotReadingIsBounded (C12.15): past InputLimit, input to a program that
+// never reads is dropped, at once, and no more than the limit waits; InputDropped is called once
+// for each overflow.
+func TestConPTYWriteToProgramNotReadingIsBounded(t *testing.T) {
+	drops := 0
+	p := startSpec(t, Spec{
+		Argv: []string{"powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep 600"},
+		Env:  os.Environ(), Dir: os.TempDir(), Cols: 80, Rows: 24,
+		InputDropped: func() { drops++ },
+	})
+	collect(p)
+	chunk := []byte(strings.Repeat("a", 1<<20))
+	kept, dropped, overflows := 0, 0, 0
+	done := make(chan error, 1)
+	go func() {
+		last := error(nil)
+		for range 3 * InputLimit / len(chunk) {
+			n, err := p.Write(chunk)
+			switch {
+			case err == nil:
+				kept += n
+			case errors.Is(err, ErrInputDropped):
+				dropped++
+				if last == nil {
+					overflows++
+				}
+			default:
+				done <- err
+				return
+			}
+			last = err
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a write waited for a program that does not read")
+	}
+	if waiting := p.(*conProc).inQ.waitingNow(); waiting > InputLimit {
+		t.Errorf("%d MiB wait, more than the limit", waiting>>20)
+	}
+	if kept < InputLimit-len(chunk) || dropped == 0 {
+		t.Errorf("%d MiB kept, %d writes of 1 MiB dropped", kept>>20, dropped)
+	}
+	if drops != overflows {
+		t.Errorf("InputDropped called %d times for %d overflows", drops, overflows)
 	}
 }

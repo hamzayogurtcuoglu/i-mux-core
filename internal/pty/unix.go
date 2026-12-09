@@ -68,7 +68,10 @@ func (u *Unix) Start(spec Spec) (Proc, error) {
 	if grace <= 0 {
 		grace = DefaultKillGrace
 	}
-	p := &unixProc{master: m, in: newInput(m), fd: fd, cmd: cmd, grace: grace, done: make(chan struct{})}
+	p := &unixProc{
+		master: m, in: newInput(m, InputLimit, spec.InputDropped), fd: fd, cmd: cmd, grace: grace,
+		done: make(chan struct{}),
+	}
 	go p.reap()
 	return p, nil
 }
