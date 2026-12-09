@@ -32,6 +32,10 @@ type attachedClient struct {
 	env      map[string]string // the client's environment (tmux's c->environ)
 	last     *model.Session    // the session shown before (client_last_session)
 	gone     bool              // detached or exited: nothing more is sent
+	// ending is set once endClient starts to end the client: an end that starts meanwhile (the
+	// send of its last output failing, or a command it lets go on ending it) does nothing, so
+	// the client leaves its session once.
+	ending bool
 	// closed is set by the connection's reader once the connection has ended: the client is no
 	// longer drawn, though it stays attached until the loop handles its removal (C12.14).
 	closed atomic.Bool
@@ -160,13 +164,14 @@ func (s *Server) send(c *attachedClient) {
 // endClient gives the client's terminal back and tells it why it is done (tmux's
 // server_client_detach and the exit messages); its connection then closes.
 func (s *Server) endClient(c *attachedClient, t ipc.Type, reason string, code int) {
-	if c.gone {
+	if c.gone || c.ending {
 		return
 	}
 	// A program's item drag ends with the client; its command may have ended the client.
 	if s.itemClientGone(c); c.gone {
 		return
 	}
+	c.ending = true
 	if c.repeatTimer != nil {
 		c.repeatTimer.Stop()
 		c.repeatTimer = nil

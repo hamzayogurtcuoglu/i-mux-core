@@ -3,7 +3,9 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"net"
 	"os"
 	"runtime"
 	"slices"
@@ -39,35 +41,7 @@ func TestGoneClientNotDrawn(t *testing.T) {
 		c.Close()
 	}
 
-	conn, err := ipc.Dial(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	var rec struct{ Caps []string }
-	b, err := os.ReadFile("../../testdata/term/xterm-256color.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(b, &rec); err != nil {
-		t.Fatal(err)
-	}
-	send := func(typ ipc.Type, v any) {
-		f, err := ipc.Encode(typ, v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := ipc.WriteFrame(conn, f.Type, f.Payload); err != nil {
-			t.Fatal(err)
-		}
-	}
-	erase := 0x7f
-	send(ipc.TypeHello, &ipc.Hello{
-		Protocol: ipc.ProtocolVersion, Cwd: "/", StdinTTY: true, StdoutTTY: true, UTF8: true,
-		TTYName: "/dev/pts/gone", Size: ipc.Size{Cols: 40, Rows: 10},
-		Env: map[string]string{"TERM": "xterm-256color"}, Terminfo: rec.Caps, Erase: &erase,
-	})
-	send(ipc.TypeCommand, &ipc.Command{Commands: [][]string{{"attach-session", "-t", "a"}}})
+	conn := attachClient(t, path, "/dev/pts/gone")
 	rd := ipc.NewReader(conn)
 	go func() {
 		for {
@@ -151,6 +125,99 @@ func TestGoneClientNotDrawn(t *testing.T) {
 		defer c2.Close()
 		return strings.TrimSpace(command(t, c2, r2, "list-clients").Stdout) == ""
 	})
+}
+
+// TestClientEndedOnce: a client ended as too slow leaves its session once. Its end sends it its
+// last output, which fails too; ending it again took it out of its session twice, and
+// session_attached went to -1, which if-tests read as attached.
+func TestClientEndedOnce(t *testing.T) {
+	l, path := listen(t)
+	s := startServer(t, Options{SocketPath: path, Environ: env})
+	go s.Serve(l)
+	run := func(words ...string) string {
+		c, r := dial(t, path, ipc.ProtocolVersion)
+		defer c.Close()
+		res := command(t, c, r, words...)
+		if res.Code != 0 {
+			t.Fatalf("%q: %+v", words, res)
+		}
+		return strings.TrimSpace(res.Stdout)
+	}
+	run("new-session", "-d", "-s", "a", "-x", "40", "-y", "10", "exec cat")
+	attachClient(t, path, "/dev/pts/slow") // it reads nothing it is sent
+	var c *attachedClient
+	waitFor(t, "the client attached", func() bool {
+		_ = s.Do(func(*model.Tree) {
+			if len(s.attached) == 1 {
+				c = s.attached[0]
+			}
+		})
+		return c != nil
+	})
+	attached := "#{session_attached} #{?session_attached,attached,not attached}"
+	if got := run("display-message", "-p", "-t", "a", attached); got != "1 attached" {
+		t.Fatalf("with the client attached: %q", got)
+	}
+
+	// 8 MiB for its clipboard twice: the first waits on the connection, the second in the
+	// queue, over its cap. Once the queue has stayed over for its grace period, the next send
+	// ends the client as too slow.
+	big := bytes.Repeat([]byte{'x'}, 6<<20)
+	_ = s.Do(func(*model.Tree) {
+		s.SetSelection(c.name, big)
+		s.SetSelection(c.name, big)
+	})
+	waitFor(t, "the client ended as too slow", func() bool {
+		ended := false
+		_ = s.Do(func(*model.Tree) {
+			s.SetSelection(c.name, []byte{'x'})
+			ended = !slices.Contains(s.attached, c)
+		})
+		return ended
+	})
+	if got := run("display-message", "-p", "-t", "a", attached); got != "0 not attached" {
+		t.Errorf("after its only client was ended: %q, want \"0 not attached\"", got)
+	}
+}
+
+// attachClient attaches an xterm-256color client of 40×10 named tty to session a, over a new
+// connection, which it returns unread.
+func attachClient(t *testing.T, path, tty string) net.Conn {
+	t.Helper()
+	conn, err := ipc.Dial(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	var rec struct{ Caps []string }
+	b, err := os.ReadFile("../../testdata/term/xterm-256color.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	erase := 0x7f
+	for _, m := range []struct {
+		typ ipc.Type
+		v   any
+	}{
+		{ipc.TypeHello, &ipc.Hello{
+			Protocol: ipc.ProtocolVersion, Cwd: "/", StdinTTY: true, StdoutTTY: true, UTF8: true,
+			TTYName: tty, Size: ipc.Size{Cols: 40, Rows: 10},
+			Env: map[string]string{"TERM": "xterm-256color"}, Terminfo: rec.Caps, Erase: &erase,
+		}},
+		{ipc.TypeCommand, &ipc.Command{Commands: [][]string{{"attach-session", "-t", "a"}}}},
+	} {
+		f, err := ipc.Encode(m.typ, m.v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ipc.WriteFrame(conn, f.Type, f.Payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return conn
 }
 
 // readerPosting reports whether an attached client's connection reader waits to post to the
