@@ -762,6 +762,15 @@ Without `-f`, i-mux-core loads no file, where tmux reads its default paths: i-mu
 `-f`. The startup config's errors are kept for the view mode of the first client, which the
 engine does not have yet.
 
+The server listens before it loads the startup config, as tmux 3.8's `server_start` does
+(C12.18): the client that started the server has its command run once the config has loaded
+(tmux's `cfg_client`), and any other client's command runs at once, even while the config
+loads. Checked on tmux 3.8 with a config sourcing a file with `set -g @a …`, `run-shell 'sleep
+2'`, `set -g @b …` and `set -g base-index 5`: the socket exists at once; the starting `new -d`
+returns after the sleep, its window numbered 5; a second client meanwhile gets `show -gv @a`'s
+value, `invalid option: @b` for `@b`, and a `new -d` window numbered 0. Neither engine prints
+the config's errors to the starting client.
+
 ## 11. Attach behaviour
 
 - `attach-session -t =name` from a terminal takes it over until detach.

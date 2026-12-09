@@ -2795,6 +2795,54 @@ i-mux's `make ci` must pass with tmux exactly as before.
   each of 16 mutations fails one of them; five times in a row under the race detector.
   `confirm-before` is not in the engine yet (C12.8).
 
+### [ ] C12.18 The socket first, as tmux 3.8
+- **Goal:** a slow config (a sourced file's `run-shell`, a starved machine) delays the command of
+  the client that started the server, not the server's socket, as in tmux 3.8.
+- **Details:**
+  - The engine ran its whole `-f` config before it listened (`runServer` in
+    `internal/cli/start_unix.go` and `start_windows.go`): every command and job of it, `run-shell`
+    without `-b`, `if-shell` without `-F` and sourced files included. On 2026-12-09 three of
+    i-mux's e2e tests failed at once with `imux claude -d: engine: signal: killed`: on a starved
+    machine the server had been up 5 s without its socket.
+  - tmux 3.8 (`server.c` `server_start`) creates its socket (`server_create_socket`) and accepts on
+    it (`server_add_accept`) before its loop runs. Its first client, the one that started it,
+    starts the config once it has identified (`server_client_dispatch_identify` calls
+    `start_cfg`), and that client's command waits behind `cfg_client_done` until `cfg_done`
+    (`cfg.c`). Any other client's command runs at once, config loaded or not: "they might have
+    been run from inside it" (a config's `run-shell` calling tmux would otherwise wait for itself).
+    The server does not exit while the first client is connected or a job runs.
+  - Checked on the pinned tmux 3.8, a config sourcing a file with `set -g @a …`, `run-shell 'sleep
+    2'`, `set -g @b …`, `set -g base-index 5`: the socket exists after 22 ms; the starting `new -d
+    -s x` returns after 2.0 s, its window numbered 5; a second client meanwhile returns at once:
+    `show -gv @a` the value, `show -gv @b` `invalid option: @b`, `new -d -s y` a window numbered
+    0. The engine at f964a53: no socket for 2.0 s. Neither prints the config's errors to the
+    starting client (tmux keeps them for an attached client's view mode, the engine keeps them,
+    C4.8).
+  - The change, Unix and Windows alike: the server listens first, serves at once, and says so on
+    the start pipe; the client waits up to 5 s for that (`startTimeout`). The server then loads the
+    config and says it is ready on the same pipe; the starting client waits for that with no limit,
+    as tmux's first client waits for its command, then connects, so its command runs after the
+    config. The server does not exit while the config loads, and once it has loaded it holds for
+    its starting client again (`HoldForClient`). The config's errors are kept as before.
+  - i-mux's side, to check once this is in: i-mux runs every engine command with a 5 s timeout
+    (`Client.Run` in `internal/engine/client.go:264–268` at i-mux 25b15b7; `Client.Timeout`, line
+    169, "0 = 5 s") and kills the engine's process when it passes (`signal: killed`). The command
+    that starts the server is one of them, so a config slower than 5 s still ends that command, now
+    with the server up and listening. i-mux's T159.7 checks its wait against this.
+  - A difftest cannot show the order: the harness runs each command to its end, one after another.
+    It can show that the starting client's command runs after a slow config, as tmux's does.
+- **Acceptance:**
+  - Unit tests with the real binary, a config sourcing a file whose `run-shell` waits for the test:
+    the socket answers within 2 s while the config waits; another client's `show -gv` returns at
+    once with the value set before the wait, and a value set after it is not there yet; the
+    starting client's `new-session -d` returns only once the config has finished, its window
+    numbered by the config's `base-index`; a client that connects and leaves during the load does
+    not end the server. The config's errors are kept for the first client.
+  - A difftest against tmux 3.8: the starting client's command after a slow `run-shell`.
+  - Mutation checks; every existing test; `make ci`; the benchmark's startup (12 alternating
+    rounds) and full set (5 rounds) not worse.
+- **Depends on:** C2.3, C3.11, C8.4.
+
 ---
 
 ## Dependency overview

@@ -59,9 +59,15 @@ report that there is no server.
 2. It runs itself again as `imux-core __server -S <socket> [-f conf]`, fully detached: `setsid`,
    stdio on the null device, and on Windows `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`. The
    server gets the client's environment, as tmux's forked server does.
-3. The server loads the `-f` config, then listens, then says so on a pipe the client passed it
-   (or writes why it could not start). The client waits up to 5 s for that, then connects and
-   sends its command.
+3. The server listens first, as tmux 3.8's `server_start` creates its socket before the config
+   runs, then says so on a pipe the client passed it (or writes why it could not start). The
+   client waits up to 5 s for that.
+4. The server then loads the `-f` config, serving any other client meanwhile: as in tmux, a
+   later client's command runs at once, config loaded or not, since it may come from the config
+   itself (a `run-shell` calling the engine). Once the config has loaded, the server says it is
+   ready on the same pipe. The client that started it waits for that with no limit, as tmux's
+   first client waits for its command (`cfg_client`), then connects and sends its command,
+   which so runs after the config. The server does not exit while the config loads (C12.18).
 
 **Server end:** the server exits when it has no session and no client is connected (tmux's
 `exit-empty on`), and on `kill-server` or SIGTERM. Like tmux, it leaves its socket behind: the
