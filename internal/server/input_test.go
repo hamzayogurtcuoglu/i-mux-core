@@ -48,6 +48,15 @@ func faketui(t *testing.T) string {
 	return faketuiPath
 }
 
+// TestMain removes the fake TUI the tests built, which no test can do: they share it.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if faketuiPath != "" {
+		os.RemoveAll(filepath.Dir(faketuiPath))
+	}
+	os.Exit(code)
+}
+
 // inputWorld is a server with one session running the fake TUI in mode, and a client
 // attached to it.
 type inputWorld struct {
