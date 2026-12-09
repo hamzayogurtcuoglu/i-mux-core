@@ -2699,10 +2699,30 @@ i-mux's `make ci` must pass with tmux exactly as before.
 
 ### [ ] C12.16 Less memory per pane
 - **Goal:** a filled pane costs closer to tmux's.
-- **Details:** the benchmark (`memory`) measures 30.3 MiB per pane with history-limit 50000
-  filled, against tmux's 24.8 MiB (target ≤ 2×, met). Profile a filled history (cells, extended
-  cells, line slices) and shrink what is largest.
-- **Acceptance:** the benchmark's memory per pane lower, with throughput and latency unchanged.
+- **Details:**
+  - The benchmark (`memory`) measures 30.3 MiB per pane with history-limit 50000 filled, against
+    tmux's 24.8 MiB (target ≤ 2×, met).
+  - A heap profile of a full history of the benchmark's text (2026-12-09, Linux): 493 bytes a
+    line of Go heap. 416 are the line's 80 cells, 5 bytes each as tmux packs them (400, in the
+    allocator's 416-byte size class); 64 its `Line` (two slices, `used` and `Flags`); and 9 to
+    13 the history's spare lines: `append` grows the lines by a quarter, and a full history
+    kept the rest (7320 spare lines at history-limit 50000). tmux's take about 456: the same
+    cells and malloc's 16 bytes, a 40-byte `grid_line`, no spare lines.
+  - The cells are packed already; what costs no speed is the rest:
+    - `Line` in 56 bytes: `used` an `int32`, after the two slices;
+    - no spare lines once full: when `append` would grow the lines past what a full history
+      takes (the limit and the screen), they grow to just that.
+  - A 40-byte `Line`, the extended cells behind a pointer, saves 16 bytes more on a plain line
+    but costs an allocation and 8 bytes more on a line with extended cells: measured on its
+    own, kept only if it costs no speed.
+  - Not here: an extended cell (RGB colours, wide characters, hyperlinks) takes 40 bytes against
+    tmux's 24, which outweighs the rest for colourful output (about 1300 bytes a line, 59 MiB a
+    full 50000-line pane, for the emulator benchmark's colour stream). A later task.
+- **Acceptance:**
+  - a unit test: a full history keeps no spare lines, and 50000 lines of the benchmark's text
+    take at most 476 bytes a line of Go heap;
+  - the benchmark's memory per pane lower, with throughput and latency unchanged (5 interleaved
+    rounds); `make ci`.
 
 ### [x] C12.17 A pane under the status line, its first columns shown over it
 - **Goal:** i-mux's tab of a linked computer's window shows that computer's side bar beside
