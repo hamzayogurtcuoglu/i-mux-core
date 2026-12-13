@@ -2854,6 +2854,39 @@ i-mux's `make ci` must pass with tmux exactly as before.
   not cancelled, the starting client not waiting for `ready`, the socket after the config) fails
   one of them.
 
+### [ ] C12.19 Sixel images in panes, as tmux built with sixel
+- **Goal:** a program in a pane shows real pictures in a terminal that can (Windows Terminal,
+  WezTerm, foot, iTerm2, mlterm): i-mux's Browse plugin draws pages' pictures as half blocks
+  today, a blur in 47 columns (i-mux M173, T173.4; the owner, 2026-12-13: "I want to see a sharp
+  browser in the terminal").
+- **Details:**
+  - The engine parses a sixel DCS (`internal/vt/parser.go`) and drops it; `#{sixel_support}` is
+    0 (`internal/format/vars.go`); a client's `sixel` feature is read (`internal/termout`
+    `TermSixel`, the `Sxl` capability) and not used.
+  - tmux 3.8 built with `--enable-sixel` (`image.c`, `image-sixel.c`): a pane's sixel image is
+    decoded and kept on the screen at the cursor's cell with its size in cells; text written over
+    it, a clear, a scroll past it or a resize removes it; drawing a pane sends it, re-encoded and
+    cut to the pane, to each client whose terminal has `sixel`, after the pane's text; a client
+    without it sees the cells it covers as they are. `sixel_support` is 1. The limits tmux keeps
+    (images per screen, pixels per image) are the engine's too.
+  - Cell size in pixels from the client (`TIOCGWINSZ` pixels, else `CSI 14 t`/`16 t`), as tmux.
+  - Check tmux, don't guess: a difftest against tmux 3.8 built with sixel, a pinned build of it in
+    the difftest images; what it keeps, removes and sends recorded in COMPATIBILITY.md.
+  - Windows: ConPTY on build 26100 passes sixel from a pane's program to the engine or not
+    (`spikes/conpty`); if not, Windows' panes keep half blocks and the decision says so.
+  - Security (§5): an image is decoded and re-encoded by the engine, never passed raw; its size
+    capped before it is decoded.
+  - i-mux's side, after this: Browse asks `#{sixel_support}` and draws pictures as sixel (T173.4).
+- **Acceptance:**
+  - Unit tests: a sixel image in a pane is kept at its cell and sent to a client with `sixel`, not
+    to one without; text over it, `clear`, a scroll and a resize remove it; an image bigger than
+    the cap is dropped; `#{sixel_support}` is 1.
+  - Difftests against tmux 3.8 built with sixel for each of these.
+  - Seen by the owner (USER): Browse's pictures sharp in Windows Terminal on WSL.
+  - Mutation checks; every existing test; `make ci`; the benchmark not worse for panes without
+    images.
+- **Depends on:** C1.7 (DCS), C1.11 (resize), C2.8 (the renderer), C2.12 (several clients).
+
 ---
 
 ## Dependency overview
