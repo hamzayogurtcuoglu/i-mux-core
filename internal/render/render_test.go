@@ -132,12 +132,12 @@ func TestDiffRuns(t *testing.T) {
 	b := f("ab日cdefghijklmnopq")
 	b.Cells[3].Bg = 1 // the padding of the wide character
 	b.Cells[16].Data = "Z"
-	got := diff(a, b)
+	got := diff(a, b, nil)
 	want := []run{{0, 2, 3}, {0, 16, 16}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("runs %v, want %v", got, want)
 	}
-	if got := diff(nil, b); len(got) != 1 || got[0] != (run{0, 0, 19}) {
+	if got := diff(nil, b, nil); len(got) != 1 || got[0] != (run{0, 0, 19}) {
 		t.Errorf("whole frame: %v", got)
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"os"
 	"strings"
 	"testing"
@@ -57,5 +58,20 @@ func TestConsoleRoundTrip(t *testing.T) {
 		if _, err2 := c.WaitOutput("IN:68", time.Second); err2 != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// TestSixelProbe asks only whether ConPTY passes a program's sixel image on (C12.19), with no
+// flags and with PASSTHROUGH_MODE.
+func TestSixelProbe(t *testing.T) {
+	for _, flags := range []uint32{0, flagPassthroughMode} {
+		cmd, env := childCmdline("emit:" + hex.EncodeToString([]byte(sixelProbe)))
+		c, err := StartConsole(cmd, 80, 24, flags, env)
+		if err != nil {
+			t.Fatalf("flags %#x: %v", flags, err)
+		}
+		out, err := c.WaitOutput(endMark, 10*time.Second)
+		c.Close()
+		t.Logf("flags %#x: %s (%v)", flags, classify(out, sixelProbe), err)
 	}
 }

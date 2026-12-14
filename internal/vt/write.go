@@ -91,6 +91,8 @@ func (s *Screen) collectEnd(gc *Cell, data []byte) {
 			}
 		}
 	}
+	s.checkImageArea(s.Cx, s.Cy, len(data), 1)
+	s.eraseImages(s.Cx, s.Cy, len(data), 1)
 	gd.ViewSetCells(s.Cx, s.Cy, gc, data)
 	s.setCursor(s.Cx+len(data), -1)
 	for xx := s.Cx; xx < s.SizeX(); xx++ {
@@ -130,6 +132,7 @@ func (s *Screen) writeCell(gc *Cell) {
 	if s.Cx > sx-width || s.Cy > sy-1 {
 		return
 	}
+	s.eraseImages(s.Cx, s.Cy, width, 1)
 	gl := gd.ViewLine(s.Cy)
 	if gl.Flags&LineExtended != 0 {
 		now := gd.ViewCell(s.Cx, s.Cy)
@@ -285,6 +288,11 @@ func (s *Screen) linefeed(wrapped bool, bg Color) {
 		}
 		return
 	}
+	if s.Rlower == s.SizeY()-1 {
+		s.scrollImagesUp(1)
+	} else {
+		s.checkImageLine(s.Rupper, s.Rlower-s.Rupper)
+	}
 	gd.ViewScrollRegionUp(s.Rupper, s.Rlower, bg)
 }
 
@@ -406,6 +414,7 @@ func (s *Screen) reverseIndex(bg Color) {
 		}
 		return
 	}
+	s.freeAllImages()
 	s.Grid.ViewScrollRegionDown(s.Rupper, s.Rlower, bg)
 }
 
@@ -430,6 +439,7 @@ func (s *Screen) scrollUp(lines int, bg Color) {
 	} else if lines > s.Rlower-s.Rupper+1 {
 		lines = s.Rlower - s.Rupper + 1
 	}
+	s.scrollImagesUp(lines)
 	for i := 0; i < lines; i++ {
 		s.Grid.ViewScrollRegionUp(s.Rupper, s.Rlower, bg)
 	}
@@ -441,6 +451,7 @@ func (s *Screen) scrollDown(lines int, bg Color) {
 	} else if lines > s.Rlower-s.Rupper+1 {
 		lines = s.Rlower - s.Rupper + 1
 	}
+	s.freeAllImages()
 	for i := 0; i < lines; i++ {
 		s.Grid.ViewScrollRegionDown(s.Rupper, s.Rlower, bg)
 	}
@@ -449,10 +460,12 @@ func (s *Screen) scrollDown(lines int, bg Color) {
 const lineOSC133Flags = LineStartPrompt | LineSecondPrompt | LineStartCommand | LineStartOutput | LineEndOutput
 
 func (s *Screen) clearLine(bg Color) {
+	s.eraseImages(0, s.Cy, s.SizeX(), 1)
 	gl := s.Grid.ViewLine(s.Cy)
 	if len(gl.cells) == 0 && bg.IsDefault() {
 		return
 	}
+	s.checkImageLine(s.Cy, 1)
 	flags := gl.Flags & lineOSC133Flags
 	s.Grid.ViewClear(0, s.Cy, s.SizeX(), 1, bg)
 	s.Grid.ViewLine(s.Cy).Flags |= flags
@@ -464,10 +477,12 @@ func (s *Screen) clearEndOfLine(bg Color) {
 		return
 	}
 	sx := s.SizeX()
+	s.eraseImages(s.Cx, s.Cy, sx-s.Cx, 1)
 	gl := s.Grid.ViewLine(s.Cy)
 	if s.Cx > sx-1 || (s.Cx >= len(gl.cells) && bg.IsDefault()) {
 		return
 	}
+	s.checkImageLine(s.Cy, 1)
 	s.Grid.ViewClear(s.Cx, s.Cy, sx-s.Cx, 1, bg)
 }
 
@@ -477,12 +492,17 @@ func (s *Screen) clearStartOfLine(bg Color) {
 		s.clearLine(bg)
 		return
 	}
+	s.eraseImages(0, s.Cy, s.Cx+1, 1)
+	s.checkImageLine(s.Cy, 1)
 	s.Grid.ViewClear(0, s.Cy, s.Cx+1, 1, bg)
 }
 
 func (s *Screen) clearEndOfScreen(bg Color) {
 	gd := s.Grid
 	sx, sy := s.SizeX(), s.SizeY()
+	s.eraseImages(s.Cx, s.Cy, sx-s.Cx, 1)
+	s.eraseImages(0, s.Cy+1, sx, sy-s.Cy-1)
+	s.checkImageLine(s.Cy, sy-s.Cy)
 	if s.Cx == 0 && s.Cy == 0 && gd.History() {
 		gd.ViewClearHistory(bg)
 		return
@@ -495,6 +515,9 @@ func (s *Screen) clearEndOfScreen(bg Color) {
 
 func (s *Screen) clearStartOfScreen(bg Color) {
 	sx := s.SizeX()
+	s.eraseImages(0, 0, sx, s.Cy)
+	s.eraseImages(0, s.Cy, min(s.Cx+1, sx), 1)
+	s.checkImageLine(0, s.Cy-1) // tmux's u_int: with the cursor on the first line, every image
 	if s.Cy > 0 {
 		s.Grid.ViewClear(0, 0, sx, s.Cy, bg)
 	}
@@ -506,6 +529,7 @@ func (s *Screen) clearStartOfScreen(bg Color) {
 }
 
 func (s *Screen) clearScreen(bg Color) {
+	s.freeAllImages()
 	if s.Grid.History() {
 		s.Grid.ViewClearHistory(bg)
 	} else {
@@ -527,6 +551,7 @@ func (s *Screen) insertCharacter(nx int, bg Color) {
 	if nx == 0 {
 		return
 	}
+	s.checkImageLine(s.Cy, 1)
 	s.Grid.ViewInsertCells(s.Cx, s.Cy, nx, bg)
 }
 
@@ -544,6 +569,7 @@ func (s *Screen) deleteCharacter(nx int, bg Color) {
 	if nx == 0 {
 		return
 	}
+	s.checkImageLine(s.Cy, 1)
 	s.Grid.ViewDeleteCells(s.Cx, s.Cy, nx, bg)
 }
 
@@ -561,6 +587,8 @@ func (s *Screen) clearCharacter(nx int, bg Color) {
 	if nx == 0 {
 		return
 	}
+	s.eraseImages(s.Cx, s.Cy, nx, 1)
+	s.checkImageLine(s.Cy, 1)
 	s.Grid.ViewClear(s.Cx, s.Cy, nx, 1, bg)
 }
 
@@ -569,6 +597,7 @@ func (s *Screen) insertLine(ny int, bg Color) {
 	if ny == 0 {
 		ny = 1
 	}
+	s.checkImageLine(s.Cy, sy-s.Cy)
 	if s.Cy < s.Rupper || s.Cy > s.Rlower {
 		if ny > sy-s.Cy {
 			ny = sy - s.Cy
@@ -593,6 +622,7 @@ func (s *Screen) deleteLine(ny int, bg Color) {
 	if ny == 0 {
 		ny = 1
 	}
+	s.checkImageLine(s.Cy, sy-s.Cy)
 	if s.Cy < s.Rupper || s.Cy > s.Rlower {
 		if ny > sy-s.Cy {
 			ny = sy - s.Cy
@@ -613,6 +643,7 @@ func (s *Screen) deleteLine(ny int, bg Color) {
 }
 
 func (s *Screen) alignmentTest() {
+	s.freeAllImages()
 	gc := DefaultCell
 	gc.Data = "E"
 	for yy := 0; yy < s.SizeY(); yy++ {

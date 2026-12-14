@@ -63,6 +63,7 @@ type Server struct {
 
 	readers sync.WaitGroup
 	panes   map[*model.Pane]*paneState
+	images  *vt.ImageStore          // every pane's sixel images (E25)
 	menus   map[*model.Window]*menu // each window's menu (task C4.7)
 	buffers *buffers.Store          // the paste buffers (task C4.9)
 	// promptHistory is the command prompts' history (task C4.10).
@@ -140,6 +141,7 @@ func New(o Options) *Server {
 		done:          make(chan struct{}),
 		closing:       make(chan struct{}),
 		panes:         map[*model.Pane]*paneState{},
+		images:        vt.NewImageStore(),
 		menus:         map[*model.Window]*menu{},
 		buffers:       buffers.New(),
 		promptHistory: &status.History{},
@@ -392,6 +394,7 @@ func (s *Server) Spawn(p *model.Pane, spec pty.Spec) error {
 	if w := p.Window; w != nil {
 		p.Term.XPixel, p.Term.YPixel = w.XPixel, w.YPixel
 	}
+	p.Term.EnableImages(s.images)
 	// window_pane_create: a pane's title starts as the host name.
 	if h, err := os.Hostname(); err == nil {
 		p.Term.Screen.Title = h
@@ -512,6 +515,7 @@ func (s *Server) Respawn(p *model.Pane, spec pty.Spec) error {
 	if p.Term != nil {
 		p.Mu.Lock()
 		title = p.Term.Screen.Title
+		p.Term.Screen.FreeImages() // screen_reinit
 		p.Mu.Unlock()
 	}
 	p.Dead, p.Status, p.DeadTime = false, pty.ExitStatus{}, time.Time{}
@@ -529,6 +533,11 @@ func (s *Server) Respawn(p *model.Pane, spec pty.Spec) error {
 // when they are left empty. The server ends when no session is left.
 func (s *Server) RemovePane(p *model.Pane) {
 	s.stopPane(p)
+	if p.Term != nil {
+		p.Mu.Lock()
+		p.Term.Screen.FreeImages() // screen_free
+		p.Mu.Unlock()
+	}
 	w := p.Window
 	if s.tree.RemovePane(p) {
 		sess := w.Session()

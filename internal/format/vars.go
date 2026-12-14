@@ -17,6 +17,7 @@
 package format
 
 import (
+	"cmp"
 	"os"
 	"os/user"
 	"strconv"
@@ -240,7 +241,9 @@ func buildStringVars() {
 			}
 			return itoa(len(c.Tree.Sessions()))
 		},
-		"sixel_support": func(*Context) (string, bool) { return "0", true },
+		// tmux built with sixel says 1 (E25); on Windows the console host drops a program's
+		// sixel (COMPATIBILITY.md K16).
+		"sixel_support": func(*Context) (string, bool) { return flag(platform.PanesPassSixel) },
 
 		// Sessions.
 		"session_name":    sv(func(s *model.Session) (string, bool) { return s.Name, true }),
@@ -332,11 +335,15 @@ func buildStringVars() {
 			}
 			return itoa(w.ManualSy)
 		}),
-		"window_cell_width":  wv(func(*model.Window) (string, bool) { return "0", true }),
-		"window_cell_height": wv(func(*model.Window) (string, bool) { return "0", true }),
-		"window_format":      func(c *Context) (string, bool) { return flag(c.Type == TypeWindow) },
-		"window_index":       wlv(func(wl *model.Winlink) (string, bool) { return itoa(wl.Index) }),
-		"window_active":      wlv(func(wl *model.Winlink) (string, bool) { return flag(wl.Session.Current == wl) }),
+		"window_cell_width": wv(func(w *model.Window) (string, bool) {
+			return itoa(cmp.Or(w.XPixel, model.DefaultXPixel))
+		}),
+		"window_cell_height": wv(func(w *model.Window) (string, bool) {
+			return itoa(cmp.Or(w.YPixel, model.DefaultYPixel))
+		}),
+		"window_format": func(c *Context) (string, bool) { return flag(c.Type == TypeWindow) },
+		"window_index":  wlv(func(wl *model.Winlink) (string, bool) { return itoa(wl.Index) }),
+		"window_active": wlv(func(wl *model.Winlink) (string, bool) { return flag(wl.Session.Current == wl) }),
 		"window_last_flag": wlv(func(wl *model.Winlink) (string, bool) {
 			return flag(wl.Session.LastWindow() == wl)
 		}),

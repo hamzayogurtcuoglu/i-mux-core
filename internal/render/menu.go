@@ -112,6 +112,7 @@ func (r *Renderer) menu(f *Frame, v *View, sc *scene, areaY int) {
 	}
 	if box.x >= 0 {
 		f.whole(box)
+		f.cover(box)
 	}
 }
 

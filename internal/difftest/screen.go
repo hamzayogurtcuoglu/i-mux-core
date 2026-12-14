@@ -79,6 +79,13 @@ func (b *Binary) Attach(ctx context.Context, env *Env, _ string, cols, rows, xpi
 		return nil, err
 	}
 	h := &headless{p: p, term: vt.NewTerminal(cols, rows, 0), xpixel: xpixel, ypixel: ypixel}
+	// The terminal keeps the sixel images it is sent (E25), in cells of its own size and as a
+	// terminal does, so that the dump shows where each went and what it holds.
+	h.term.EnableImages(vt.NewImageStore())
+	h.term.Screen.TerminalImages = true
+	if xpixel > 0 && ypixel > 0 {
+		h.term.XPixel, h.term.YPixel = xpixel, ypixel
+	}
 	go func() {
 		buf := make([]byte, 32<<10)
 		for {

@@ -93,7 +93,11 @@ var outputProbes = []struct{ name, seq string }{
 	{"underline style 4:3", "\x1b[4:3mU\x1b[0m"},
 	{"wide characters", "日本🙂"},
 	{"DA1 query", "\x1b[c"},
+	{"sixel image (DCS q)", sixelProbe},
 }
+
+// sixelProbe is a 4×12 pixel sixel image in two colours (C12.19).
+const sixelProbe = "\x1bP0;1;0q\"1;1;4;12#0;2;100;0;0#1;2;0;0;100#0~~~~-#1~~~~\x1b\\"
 
 // classify says how want reached out: as it is, changed, or not at all.
 func classify(out []byte, want string) string {

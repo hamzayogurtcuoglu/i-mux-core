@@ -218,6 +218,11 @@ func Dump(t *vt.Terminal) string {
 	flag("mouse_button_flag", s.Mode&vt.ModeMouseButton != 0)
 	flag("mouse_all_flag", s.Mode&vt.ModeMouseAll != 0)
 	flag("mouse_sgr_flag", s.Mode&vt.ModeMouseSGR != 0)
+	// The sixel images on the terminal (E25), when its emulator keeps them.
+	for _, im := range s.Images() {
+		x, y := im.Data.Size()
+		fmt.Fprintf(&b, "image %d,%d %dx%d cells, %dx%d pixels, %s\n", im.X, im.Y, im.Sx, im.Sy, x, y, im.Data.Digest())
+	}
 	b.WriteString("--- screen\n")
 	links := map[string]int{}
 	for y := range s.SizeY() {

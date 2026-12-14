@@ -1,0 +1,79 @@
+# Sixel images (E25, C12.19), against tmux 3.8 built with sixel: a pane's images are kept at
+# their cell, sent to a client whose terminal has sixel (sixel.conf) and a cell size, cut and
+# scaled to its cell, and the placeholder text goes to one without a cell size. The client's
+# terminal decodes what it gets with the engine's decoder and keeps each image as a terminal
+# does, until text or an erase covers its cells; its dump lists the images (cell, size in cells
+# and pixels, a digest of the pixels). The images stay inside the pane, from its
+# first column, where tmux and the engine agree (COMPATIBILITY.md K15).
+conf sixel.conf
+file prog.sh sixel/prog.sh
+file red.six sixel/red.six
+file two.six sixel/two.six
+file big.six sixel/big.six
+size 40x12
+run new-session -d -s a -x 40 -y 12 'sh prog.sh'
+waittext %0 ready
+client c 40x12 10x20
+run display -p '#{sixel_support} #{window_cell_width}x#{window_cell_height} #{client_cell_width}x#{client_cell_height}'
+# Kept at the cursor's cell, the cursor then below it.
+run send-keys -t %0 img Enter
+waittext %0 A
+run display -p -t %0 '#{cursor_x},#{cursor_y}'
+screen c
+# A second image, in two colours, in the middle of the line.
+run send-keys -t %0 img2 Enter
+waittext %0 B
+screen c
+# Text beside an image leaves it; text over it removes it.
+run send-keys -t %0 beside Enter
+waittext %0 y
+screen c
+run send-keys -t %0 over Enter
+waittext %0 x
+screen c
+# A clear removes them all.
+run send-keys -t %0 clear Enter
+run send-keys -t %0 img Enter
+waittext %0 A
+screen c
+run send-keys -t %0 clear Enter
+wait -t %0 '#{cursor_y}' == 0
+screen c
+# An image too big for the pane is cut to it, its bottom kept.
+run send-keys -t %0 big Enter
+waittext %0 C
+run display -p -t %0 '#{cursor_x},#{cursor_y}'
+screen c
+# A scroll moves an image up, and cuts it as it leaves the top.
+run send-keys -t %0 clear Enter
+run send-keys -t %0 img Enter
+waittext %0 A
+run send-keys -t %0 scroll Enter
+wait -t %0 '#{cursor_y}' == 11
+screen c
+run send-keys -t %0 scroll Enter
+run send-keys -t %0 scroll Enter
+screen c
+# A reverse index at the top removes every image.
+run send-keys -t %0 ri Enter
+wait -t %0 '#{cursor_y}' == 0
+screen c
+# The alternate screen keeps the main screen's images for its return.
+run send-keys -t %0 clear Enter
+run send-keys -t %0 img Enter
+waittext %0 A
+run send-keys -t %0 alt Enter
+waittext %0 D
+screen c
+run send-keys -t %0 altoff Enter
+wait -t %0 '#{alternate_on}' == 0
+screen c
+# A client without a cell size gets the placeholder text.
+client d 40x12
+screen d
+# A resize removes them.
+resize c 30x12
+resize d 30x12
+wait -t %0 '#{pane_width}' == 30
+screen c
+run kill-server

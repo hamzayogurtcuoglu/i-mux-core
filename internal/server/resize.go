@@ -238,6 +238,14 @@ func (s *Server) ttyResize(c *attachedClient, size ipc.Size, ask bool) {
 	}
 	c.tty.Sx, c.tty.Sy = sx, sy
 	c.xpixel, c.ypixel = xpixel, ypixel
+	c.cellChanged()
+}
+
+// cellChanged gives the client's formats its cell's size (#{client_cell_width}).
+func (c *attachedClient) cellChanged() {
+	if c.format != nil {
+		c.format.CellWidth, c.format.CellHeight = c.xpixel, c.ypixel
+	}
 }
 
 // winsizeReply is tty_keys_winsz's tty_set_size: the terminal's answer to CSI 18 t gives its
@@ -254,6 +262,7 @@ func (s *Server) winsizeReply(c *attachedClient, rows, cols, ypixel, xpixel int)
 	if c.tty.Sy != 0 {
 		c.ypixel = ypixel / c.tty.Sy
 	}
+	c.cellChanged()
 	s.invalidate(c)
 }
 

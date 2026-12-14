@@ -40,6 +40,13 @@ type Frame struct {
 	// such a part again, not only its changed cells, so the terminal gets the same text tmux
 	// sends it.
 	Whole []rect
+
+	// Images are the panes' sixel images the client's terminal shows (E25), for a cell of
+	// XPixel×YPixel pixels.
+	Images         []FrameImage
+	XPixel, YPixel int
+	covers         []rect          // what is drawn over the panes (K15)
+	fallbacks      []fallbackImage // images drawn as tmux's placeholder text
 }
 
 // Line returns line y of the frame.
@@ -57,6 +64,9 @@ type Renderer struct {
 	geom map[*model.Pane]rect      // where each pane was in the last frame
 	held map[*model.Pane]time.Time // panes in a synchronized update, since when
 
+	sent    []sentImage         // the images the terminal was sent and shows (E25)
+	encoded map[imageKey][]byte // their encodings for its cell
+
 	// Written counts the bytes Draw has produced, for tests and benchmarks.
 	Written int
 }
@@ -70,6 +80,7 @@ func New() *Renderer {
 // contents are not known.
 func (r *Renderer) Invalidate() {
 	r.last, r.spare = nil, nil
+	r.sent = nil
 	r.links.reset()
 }
 
@@ -89,11 +100,15 @@ func (r *Renderer) Compose(v *View, now time.Time) *Frame {
 	var f *Frame
 	if sp := r.spare; sp != nil && len(sp.Cells) == v.Sx*v.Sy {
 		r.spare = nil
-		*sp = Frame{Sx: v.Sx, Sy: v.Sy, Cells: sp.Cells, Whole: sp.Whole[:0]}
+		*sp = Frame{
+			Sx: v.Sx, Sy: v.Sy, Cells: sp.Cells, Whole: sp.Whole[:0], Images: sp.Images[:0],
+			covers: sp.covers[:0], fallbacks: sp.fallbacks[:0],
+		}
 		f = sp
 	} else {
 		f = &Frame{Sx: v.Sx, Sy: v.Sy, Cells: make([]vt.Cell, v.Sx*v.Sy)}
 	}
+	f.XPixel, f.YPixel = v.XPixel, v.YPixel
 	lines := min(max(v.StatusLines, 0), v.Sy)
 	areaY := 0
 	if v.StatusTop {
@@ -188,11 +203,19 @@ func (r *Renderer) Compose(v *View, now time.Time) *Frame {
 			x += n
 		}
 	}
+	// The panes' images (E25), or their placeholders, before what is drawn over the panes.
+	for _, p := range w.Panes {
+		if g, ok := geom[p]; ok {
+			r.paneImages(f, v, p, g, areaY, areaSy, sc.sx, hold[p])
+		}
+	}
+	f.drawFallbacks()
 	r.menu(f, v, sc, areaY)
 	r.status(f, v, lines)
 	r.overStatus(f, v, sc, areaY, active)
 	r.drop(f, v)
 	r.popup(f, v)
+	f.visibleImages()
 	switch {
 	case v.Popup != nil:
 		r.popupCursor(f, v)
@@ -223,6 +246,9 @@ func (r *Renderer) status(f *Frame, v *View, lines int) {
 		y0 = 0
 	}
 	f.whole(rect{0, y0, f.Sx, lines})
+	if v.Message != nil {
+		f.cover(rect{0, y0, f.Sx, lines})
+	}
 	for i := range lines {
 		line := f.Line(y0 + i)
 		for x := range line {
@@ -311,8 +337,9 @@ func changed(last, f *Frame, rc rect) bool {
 	return false
 }
 
-// diff returns the runs of f that differ from last (all of f when last is nil or another size).
-func diff(last, f *Frame) []run {
+// diff returns the runs of f that differ from last (all of f when last is nil or another size),
+// and those of force whatever they hold.
+func diff(last, f *Frame, force []rect) []run {
 	var runs []run
 	if last == nil || last.Sx != f.Sx || last.Sy != f.Sy {
 		for y := range f.Sy {
@@ -353,6 +380,14 @@ func diff(last, f *Frame) []run {
 		}
 		extra = true
 	}
+	for _, rc := range force {
+		x0, y0 := max(rc.x, 0), max(rc.y, 0)
+		x1, y1 := min(rc.x+rc.sx, f.Sx), min(rc.y+rc.sy, f.Sy)
+		for y := y0; y < y1 && x0 < x1; y++ {
+			runs = append(runs, widen(f.Line(y), y, x0, x1-1))
+			extra = true
+		}
+	}
 	if extra {
 		slices.SortFunc(runs, func(a, b run) int { return cmp.Or(cmp.Compare(a.y, b.y), cmp.Compare(a.x0, b.x0)) })
 	}
@@ -381,10 +416,17 @@ func widen(line []vt.Cell, y, x0, x1 int) run {
 
 // Draw writes what changed since the last frame drawn to tty, and sets the cursor and modes.
 func (r *Renderer) Draw(tty *termout.TTY, f *Frame) {
-	runs := diff(r.last, f)
+	var runs []run
+	var images []imageToSend
+	if len(r.sent) == 0 && len(f.Images) == 0 {
+		runs = diff(r.last, f, nil)
+	} else {
+		runs = diff(r.last, f, r.staleImages(f))
+		images = r.planImages(f, runs)
+	}
 	tty.SetLinks(r.links.lookup)
 	before := tty.Buffered()
-	if len(runs) > 0 {
+	if len(runs) > 0 || len(images) > 0 {
 		tty.SyncStart()
 		tty.UpdateMode(tty.Mode()&^cursorModes, nil)
 		tty.RegionOff()
@@ -393,6 +435,10 @@ func (r *Renderer) Draw(tty *termout.TTY, f *Frame) {
 			tty.DrawCells(f.Line(rn.y)[rn.x0:rn.x1+1], rn.x0, rn.y)
 		}
 		tty.Reset()
+		// After the text, as tmux draws images after a redraw.
+		for _, im := range images {
+			tty.Image(im.x, im.y, im.data)
+		}
 	}
 	tty.RegionOff()
 	tty.MarginOff()
@@ -472,6 +518,7 @@ func (r *Renderer) drop(f *Frame, v *View) {
 	if d == nil {
 		return
 	}
+	f.cover(rect{d.X, d.Y, d.Sx, d.Sy})
 	for y := max(d.Y, 0); y < d.Y+d.Sy && y < f.Sy; y++ {
 		line := f.Line(y)
 		for x := max(d.X, 0); x < d.X+d.Sx && x < f.Sx; x++ {

@@ -96,6 +96,16 @@ type Screen struct {
 	// VS16Narrow turns off tmux's variation-selector-always-wide (on by default): a character
 	// followed by U+FE0F is then not made wide.
 	VS16Narrow bool
+
+	// Sixel images (E25): those on the screen and those the alternate screen keeps aside, and
+	// the store that holds every pane's (nil: the screen keeps none, as a popup's or a mode's).
+	images, savedImages []*image
+	store               *ImageStore
+	// TerminalImages makes the screen a client's terminal for its images, as a terminal with
+	// sixel shows them, not a pane: an image goes where the cursor is, which it leaves there,
+	// and anything written or erased on its cells takes it away. The difftests' headless
+	// client compares what tmux and the engine send with it.
+	TerminalImages bool
 }
 
 // noSavedCursor stands for tmux's UINT_MAX saved cursor: none saved.
@@ -132,6 +142,7 @@ func (s *Screen) Reinit() {
 	s.ResetTabs()
 	s.Grid.ClearLines(s.Grid.HSize, s.Grid.Sy, 8)
 	s.Titles = nil
+	s.freeAllImages()
 	s.ProgressState, s.ProgressValue = 0, 0
 	s.ResetHyperlinks()
 }
@@ -220,6 +231,9 @@ func (s *Screen) AlternateOn(gc *Cell, cursor bool) bool {
 	if gc != nil {
 		s.savedCell = *gc
 	}
+	s.pruneImages()
+	s.savedImages = append(s.savedImages, s.images...)
+	s.images = nil
 	s.Grid.ViewClear(0, 0, sx, sy, ColorDefault)
 	s.savedFlags = s.Grid.flags
 	s.Grid.flags &^= gridHistory
@@ -262,6 +276,8 @@ func (s *Screen) AlternateOff(gc *Cell, cursor bool) bool {
 	}
 	s.Resize(sx, sy, true)
 	s.savedGrid = nil
+	s.freeAllImages()
+	s.images, s.savedImages = append(s.images, s.savedImages...), nil
 	if s.Cx > s.SizeX()-1 {
 		s.Cx = s.SizeX() - 1
 	}
@@ -338,6 +354,7 @@ func (s *Screen) Resize(sx, sy int, reflow bool) {
 	if sy != s.SizeY() {
 		s.resizeY(sy, true, &cy)
 	}
+	s.freeAllImages()
 	if reflow {
 		wx, wy := gd.WrapPosition(cx, cy)
 		gd.Reflow(sx)

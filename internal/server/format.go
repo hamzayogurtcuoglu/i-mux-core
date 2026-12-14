@@ -32,6 +32,7 @@ func (s *Server) formatClient(c *attachedClient) *format.Client {
 		Activity: c.activity, Created: c.created, Pid: c.pid, UID: os.Getuid(),
 		Flags: flags, UTF8: c.tty.UTF8,
 		Width: c.tty.Sx, Height: c.tty.Sy, Started: true,
+		CellWidth: c.xpixel, CellHeight: c.ypixel, // tty.xpixel and tty.ypixel
 		TermName: c.termName, Features: c.features.String(),
 		KeyTable: table, Prefix: table != s.defaultKeyTable(c.session), Colours: term.Colours(),
 		Prompt: c.prompt != nil, Message: c.message != nil,

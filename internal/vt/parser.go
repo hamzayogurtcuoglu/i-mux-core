@@ -510,7 +510,8 @@ func (p *Parser) Write(b []byte) (int, error) {
 		case acDcsDispatch:
 			// tmux dispatches a DCS whatever its parameters; only sixel images read them.
 			if !p.discard {
-				if !p.params.split(p.param[:p.paramLen]) {
+				p.params.ok = p.params.split(p.param[:p.paramLen])
+				if !p.params.ok {
 					p.params.n = 0
 				}
 				p.h.DcsDispatch(&p.params, p.inter[:p.interLen], p.input)

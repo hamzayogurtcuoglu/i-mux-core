@@ -33,6 +33,7 @@ type Params struct {
 	num  [maxParams]int
 	str  [maxParams][]byte
 	raw  []byte
+	ok   bool // a DCS's parameters split (only a sixel image reads them)
 }
 
 // split parses raw; it fails, and the sequence is ignored, where tmux's input_split fails: a

@@ -523,6 +523,16 @@ func (t *TTY) Region(rupper, rlower int) {
 	t.cx, t.cy = unknown, unknown
 }
 
+// Image writes a sixel image at cell cx, cy (tmux's tty_cmd_sixelimage): where the terminal
+// leaves the cursor after it is not known.
+func (t *TTY) Image(cx, cy int, data []byte) {
+	t.RegionOff()
+	t.MarginOff()
+	t.Cursor(cx, cy)
+	t.out.Write(data)
+	t.cx, t.cy = unknown, unknown
+}
+
 // MarginOff sets the left and right margins to the whole terminal.
 func (t *TTY) MarginOff() { t.Margin(0, t.Sx-1) }
 

@@ -2854,7 +2854,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   not cancelled, the starting client not waiting for `ready`, the socket after the config) fails
   one of them.
 
-### [ ] C12.19 Sixel images in panes, as tmux built with sixel
+### [x] C12.19 Sixel images in panes, as tmux built with sixel
 - **Goal:** a program in a pane shows real pictures in a terminal that can (Windows Terminal,
   WezTerm, foot, iTerm2, mlterm): i-mux's Browse plugin draws pages' pictures as half blocks
   today, a blur in 47 columns (i-mux M173, T173.4; the owner, 2026-12-13: "I want to see a sharp
@@ -2900,6 +2900,33 @@ i-mux's `make ci` must pass with tmux exactly as before.
   - Mutation checks; every existing test; `make ci`; the benchmark not worse for panes without
     images.
 - **Depends on:** C1.7 (DCS), C1.11 (resize), C2.8 (the renderer), C2.12 (several clients).
+- **Done:** `internal/vt/sixel.go` ports `image-sixel.c` (parse, scale, print) and
+  `internal/vt/image.go` `image.c`: a pane's sixel DCS is decoded (capped at 3840×2160 pixels
+  while it is decoded), kept on its screen with tmux's placement, cut, scroll and removal hooks
+  (`write.go`), saved across the alternate screen and freed on a resize; the server's
+  `vt.ImageStore` keeps 19 at most and 4× the cap in pixels. The renderer
+  (`internal/render/images.go`) cuts each image to its pane, sends it after the frame's text to
+  a client whose terminal has `sixel` and a cell size, scaled to that cell and encoded once,
+  again when text is drawn over it, and leaves out those under a popup, menu, drop zone or
+  message; any other client gets tmux's placeholder as cells. DA1 says 4, XTSMGRAPHICS answers
+  as tmux, `#{sixel_support}` is 1 (0 on Windows, `platform.PanesPassSixel`),
+  `#{window_cell_width}`/`height` give the window's cell and `#{client_cell_width}`/`height`
+  the client's (they were 0). The pinned tmux is built with `--enable-sixel`; only the reply
+  fixture changed (DA1, and XTSMGRAPHICS probes added). The difftests' headless client keeps
+  images as a terminal does (`Screen.TerminalImages`: where they were drawn, until text or an
+  erase covers their cells), and `testdata/diff/sixel.txt` (kept, a second image, text beside
+  and over, clear, cut, scroll, reverse index, alternate screen, placeholder, resize) gives the
+  same images, byte for byte in pixels, as tmux 3.8 built with sixel; the encoding of
+  `TestSixelEncodedAsTmux` is tmux's byte for byte. Tests: `TestSixelKeptAndRemoved`,
+  `TestSixelResizeRemoves`, `TestSixelPlaced`, `TestSixelNotKept`, `TestImageStoreLimit`,
+  `TestSixelTerminalImages`, `FuzzSixel`, and `internal/render`'s `TestImage*`; each of ten
+  mutations (no check on written text, no free on a resize, no erase on the client's terminal,
+  no decode cap, no store cap, images without a cell size, images under a popup, no resend over
+  text, no scroll, DA1 without 4) fails one of them. A screen without images pays one inlined
+  test per hook: `BenchmarkWholeFrame` and the `vt` benchmarks are within 1–2% of b08e113's
+  (fastest of ten interleaved runs; the first version, with the hooks as calls, was 8% slower on
+  a whole frame). The owner's check in Windows
+  Terminal on WSL (USER) is open.
 
 ---
 

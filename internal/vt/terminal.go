@@ -129,6 +129,10 @@ func (t *Terminal) Resize(cols, rows int) {
 	s.Resize(cols, rows, !s.IsAlternate())
 }
 
+// EnableImages makes the terminal keep a program's sixel images (E25), in st with every other
+// pane's; a popup's terminal keeps none, as in tmux.
+func (t *Terminal) EnableImages(st *ImageStore) { t.Screen.store = st }
+
 // InString reports whether an OSC, DCS, APC or similar string has started and not ended; the
 // pane's reader then gives up on it after vt.GroundTimeout without output (ExpireString).
 func (t *Terminal) InString() bool { return t.parser.InString() }
@@ -509,7 +513,7 @@ func (in *input) CsiDispatch(p *Params, inter []byte, final byte) {
 			in.repeatLast(p)
 		case 'c': // DA
 			if p.Get(0, 0, 0) == 0 {
-				in.replyf("\x1b[?1;2c")
+				in.replyf("\x1b[?1;2;4c") // tmux built with sixel (E25)
 			}
 		case 'd': // VPA
 			if n := p.Get(0, 1, 1); n != -1 {
@@ -555,6 +559,7 @@ func (in *input) CsiDispatch(p *Params, inter []byte, final byte) {
 	case "?":
 		switch final {
 		case 'S': // SM_GRAPHICS
+			in.smGraphics(p)
 		case 'h': // DECSET
 			in.csiSMPrivate(p)
 		case 'l': // DECRST
@@ -1011,6 +1016,19 @@ func (in *input) csiSGR(p *Params) {
 		case 100, 101, 102, 103, 104, 105, 106, 107:
 			gc.Bg = Color(n - 10)
 		}
+	}
+}
+
+// smGraphics is tmux's input_csi_dispatch_sm_graphics (XTSMGRAPHICS), as built with sixel.
+func (in *input) smGraphics(p *Params) {
+	if p.n > 3 {
+		return
+	}
+	n, m, o := p.Get(0, 0, 0), p.Get(1, 0, 0), p.Get(2, 0, 0)
+	if n == 1 && (m == 1 || m == 2 || m == 4) {
+		in.replyf("\x1b[?%d;0;%dS", n, SixelColourRegisters)
+	} else {
+		in.replyf("\x1b[?%d;3;%dS", n, o)
 	}
 }
 

@@ -569,6 +569,20 @@ func (in *input) OscDispatch(data []byte, bel bool) {
 // DcsDispatch handles a DCS sequence (tmux's input_dcs_dispatch).
 func (in *input) DcsDispatch(p *Params, inter []byte, data []byte) {
 	in.lastValid = false
+	// A sixel image (E25), only on a pane's screen and with parameters that split.
+	if s := in.t.Screen; s.store != nil && len(data) >= 1 && data[0] == 'q' && len(inter) == 0 && p.ok {
+		p2 := p.Get(1, 0, 0)
+		if p2 == -1 {
+			p2 = 0
+		}
+		xp, yp := in.t.XPixel, in.t.YPixel
+		if xp <= 0 || yp <= 0 {
+			xp, yp = DefaultXPixel, DefaultYPixel
+		}
+		if si := ParseSixel(data, p2, xp, yp); si != nil {
+			s.sixelImage(si, in.cell.cell.Bg)
+		}
+	}
 	if len(data) >= 1 && data[0] == 'q' && len(inter) == 1 && inter[0] == '$' {
 		in.handleDECRQSS(data)
 	}

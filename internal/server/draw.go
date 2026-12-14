@@ -10,6 +10,7 @@ import (
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/render"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/status"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/style"
+	"github.com/hamzayogurtcuoglu/i-mux-core/internal/termout"
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/vt"
 )
 
@@ -38,6 +39,9 @@ func (s *Server) view(c *attachedClient) *render.View {
 		NoBright: c.tty.Term.Has("Nobr"),
 		// The theme colours, once the terminal has told its colours or theme.
 		ThemeColours: c.in.themes,
+		// Sixel images (E25): tty_cmd_sixelimage's tests.
+		Sixel:  c.tty.Term.Flags&termout.TermSixel != 0 || c.tty.Term.Has("Sxl"),
+		XPixel: c.xpixel, YPixel: c.ypixel,
 	}
 	if wl := c.session.Current; wl != nil {
 		v.Window = wl.Window

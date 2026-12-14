@@ -700,7 +700,8 @@ modifyOtherKeys).
   `+` to its width, then lines of `+`. A program asks whether the engine keeps images with
   `#{sixel_support}`, and whether a client shows them with its `#{client_termfeatures}`
   (`sixel`) and `#{client_cell_width}`. `testdata/diff/sixel.txt` checks these against tmux 3.8
-  built with sixel, the client's terminal decoding what it gets with the engine's own decoder.
+  built with sixel, the client's terminal decoding what it gets with the engine's own decoder
+  and keeping each image as a terminal does, until text or an erase covers its cells.
   Differences: K15, K16, K17.
 - **Copy mode:** entering it (`copy-mode` with `-H -e -u -d -M -q`); the mouse selection a
   double or triple click makes; `copy-pipe-and-cancel` to buffer and clipboard; wheel scrolling

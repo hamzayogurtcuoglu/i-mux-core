@@ -139,6 +139,11 @@ type View struct {
 	// ThemeColours are the client's theme colours (tmux's theme_colours), by theme colour;
 	// nil is TerminalThemeColours.
 	ThemeColours []vt.Color
+	// Sixel is the terminal's sixel (the feature, or Sxl), and XPixel and YPixel its cell in
+	// pixels, 0 when it has not said: the panes' images are sent with both (E25), else drawn
+	// as tmux's placeholder text.
+	Sixel          bool
+	XPixel, YPixel int
 }
 
 // theme maps a theme colour to the client's colour (tmux's tty_map_theme_colour).

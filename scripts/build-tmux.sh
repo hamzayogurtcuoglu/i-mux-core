@@ -9,6 +9,9 @@
 # tarball, so that character widths are the same on every system: the engine's
 # width table comes from the same utf8proc (scripts/gen-widths.sh).
 #
+# tmux is configured with --enable-sixel, as the engine keeps sixel images (C12.19, E25): its
+# replies (DA1), #{sixel_support} and what it does with a pane's images are the ones compared.
+#
 # Needs a C compiler, make, libevent and ncurses (on macOS: brew install
 # libevent ncurses; on Linux: libevent-dev libncurses-dev bison pkg-config).
 set -eu
@@ -24,7 +27,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cache=${1:-"$root/.cache/tmux"}
 prefix="$cache/$TMUX_VERSION"
 bin="$prefix/bin/tmux"
-stamp="$prefix/.utf8proc-$UTF8PROC_VERSION"
+stamp="$prefix/.utf8proc-$UTF8PROC_VERSION-sixel"
 
 if [ -x "$bin" ] && [ -f "$stamp" ] && "$bin" -V | grep -qx "tmux $TMUX_VERSION"; then
 	echo "$bin"
@@ -84,7 +87,7 @@ export LIBUTF8PROC_CFLAGS LIBUTF8PROC_LIBS
 
 # jemalloc only changes memory allocation, and configure on macOS asks for a choice.
 CFLAGS="$cflags -I$u" CPPFLAGS="$cflags -I$u" LDFLAGS="$ldflags" \
-	./configure --prefix="$prefix" --enable-utf8proc --disable-jemalloc >"$work/configure.log" 2>&1 || {
+	./configure --prefix="$prefix" --enable-utf8proc --disable-jemalloc --enable-sixel >"$work/configure.log" 2>&1 || {
 	cat "$work/configure.log" >&2
 	exit 1
 }
