@@ -702,7 +702,7 @@ modifyOtherKeys).
   (`sixel`) and `#{client_cell_width}`. `testdata/diff/sixel.txt` checks these against tmux 3.8
   built with sixel, the client's terminal decoding what it gets with the engine's own decoder
   and keeping each image as a terminal does, until text or an erase covers its cells.
-  Differences: K15, K16, K17.
+  Differences: K15, K16, K17, K18.
 - **Copy mode:** entering it (`copy-mode` with `-H -e -u -d -M -q`); the mouse selection a
   double or triple click makes; `copy-pipe-and-cancel` to buffer and clipboard; wheel scrolling
   in and out of it, and `pane_in_mode`. A pane in copy mode shows a copy of its screen and
@@ -851,5 +851,6 @@ tmux, and in `%COMSPEC% /d /s /c` on Windows (E14).
 | K15 | Sixel images (E25): an image is cut at its pane's edges and at the window's rows when it is drawn; tmux 3.8 cuts it only to the window, so an image that starts past a pane's first column runs over the pane's right edge. An image a popup, a menu, a drop zone or a message (over a pane over the status line) covers any of is not drawn while it does; tmux draws images last, over all of them. A client without sixel gets the placeholder text as cells cut to the pane, each line starting at the image's column; tmux writes it as text ending each line with `\r\n`, so its lines after the first start at the terminal's first column, it runs past the pane, and an image on the terminal's last line scrolls the terminal | i-mux's menus and popups open over panes, and must be seen over a picture; a pane's picture must not cover its neighbour. Tested by `internal/render`'s sixel tests; the difftest's scenes keep images inside a pane at the window's first column, where both agree |
 | K16 | Windows: a pane's program's sixel images are not shown, and `#{sixel_support}` is 0: the console host drops the sixel before the engine reads it, with no flags and with `PSEUDOCONSOLE_PASSTHROUGH_MODE` | ConPTY's own behaviour (E12, E25): `spikes/conpty`'s `TestSixelProbe` on build 26200 |
 | K17 | Sixel images: an image of more than 3840×2160 pixels is dropped, the oldest images are freed while all of them pass four times that, and an image that would pass four times that once scaled for a client's cell is not sent to that client; tmux keeps any image up to 10000×10000 pixels | Decoded, tmux's limits let a program make the server hold 3.8 GB (19 images of 200 MB) (ARCHITECTURE.md §7, E25); tested by `internal/vt`'s sixel tests |
+| K18 | A client whose terminal gives no pixel size (`TIOCGWINSZ` with 0 pixels: WSL in Windows Terminal) is asked for it (`CSI 18 t`, `CSI 14 t`) as it attaches, once its input is read; tmux 3.8 asks only after the client's first resize. The answer sets the window's cell (`#{window_cell_width}`) as a resize would | Without it, a picture in a pane is the placeholder text until the person resizes the window (i-mux M173, Browse on WSL). Tested by `internal/server`'s attach test with a terminal that answers `CSI 14 t` |
 
 New rows are added only with a test showing the difference and a reason.

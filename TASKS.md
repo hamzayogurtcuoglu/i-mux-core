@@ -2854,6 +2854,17 @@ i-mux's `make ci` must pass with tmux exactly as before.
   not cancelled, the starting client not waiting for `ready`, the socket after the config) fails
   one of them.
 
+### [ ] C12.20 A terminal without a pixel size is asked as it attaches
+- **Goal:** pictures in a pane on WSL in Windows Terminal at once, not after the first resize.
+  `TIOCGWINSZ` gives no pixels there, and the engine, as tmux, asked for them (`CSI 18 t`,
+  `CSI 14 t`) only after a resize: until then `#{client_cell_width}` is 0 and a picture is
+  tmux's placeholder text. Found checking i-mux's Browse (M173) on 2026-12-14.
+- **Details:** ask once, as the client attaches, after its input is read (the answer comes back
+  as input); the answer recalculates the window's sizes so `#{window_cell_width}` follows. K18.
+- **AC:** a test client with 0 pixels that answers `CSI 14 t` gets `#{client_cell_width}` and
+  `#{window_cell_width}` from its answer without a resize; one that gives pixels is not asked;
+  difftests unchanged.
+
 ### [x] C12.19 Sixel images in panes, as tmux built with sixel
 - **Goal:** a program in a pane shows real pictures in a terminal that can (Windows Terminal,
   WezTerm, foot, iTerm2, mlterm): i-mux's Browse plugin draws pages' pictures as half blocks
