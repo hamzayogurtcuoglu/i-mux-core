@@ -15,6 +15,9 @@ import (
 // only after a resize), and its answers (tty_keys_winsz) give the window its cell at once: the
 // pane is told its size in pixels from it. A resize asks again.
 func TestPixelsAskedAndAnswered(t *testing.T) {
+	prev := askCellWait
+	askCellWait = 300 * time.Millisecond
+	t.Cleanup(func() { askCellWait = prev })
 	w := newInputWorld(t, "resize")
 	w.waitPane("(960x288 pixels) READY") // 60×9 cells of 16×32
 	asked := func() bool {
@@ -43,9 +46,10 @@ func TestPixelsAskedAndAnswered(t *testing.T) {
 	if got := formats(); got != "10x20 10x20" {
 		t.Errorf("cells after the answer: %q", got)
 	}
-	// A resize asks again, as tmux.
+	// A resize asks again, as tmux; a terminal that does not answer is not waited for long.
 	w.send(ipc.TypeResize, &ipc.Size{Cols: 60, Rows: 11})
 	waitUntil(t, "the terminal is asked again after a resize", asked)
+	waitUntil(t, "no answer: no longer waited for", func() bool { return !asked() })
 }
 
 // waitUntil waits for cond, or fails the test after 10 s.

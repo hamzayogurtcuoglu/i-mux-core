@@ -19,6 +19,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/ipc"
 
@@ -243,11 +244,22 @@ func (s *Server) ttyResize(c *attachedClient, size ipc.Size, ask bool) {
 
 // askCell asks the client's terminal for its size in cells and pixels when it gave no pixel
 // size and is not asked already; the answer comes back as input (winsizeReply).
+// A terminal that does not answer within askCellWait is no longer waited for (K18): its keys
+// are read as keys again, not looked at as a possible answer.
 func (s *Server) askCell(c *attachedClient) {
 	if (c.xpixel == 0 || c.ypixel == 0) && c.in.parser != nil && !c.in.parser.WinsizeQuery && c.tty.AskSize() {
 		c.in.parser.WinsizeQuery = true
+		parser := c.in.parser
+		s.After(askCellWait, func() {
+			if !c.gone && c.in.parser == parser {
+				parser.WinsizeQuery = false
+			}
+		})
 	}
 }
+
+// askCellWait is how long a terminal is given to say its size in pixels.
+var askCellWait = time.Second
 
 // cellLearned gives each window the client shows its clients' largest cell once the client's
 // terminal said its pixel size (K18), told to the panes as a resize tells them.
