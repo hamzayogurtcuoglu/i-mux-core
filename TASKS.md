@@ -2854,7 +2854,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   not cancelled, the starting client not waiting for `ready`, the socket after the config) fails
   one of them.
 
-### [ ] C12.20 A terminal without a pixel size is asked as it attaches
+### [x] C12.20 A terminal without a pixel size is asked as it attaches
 - **Goal:** pictures in a pane on WSL in Windows Terminal at once, not after the first resize.
   `TIOCGWINSZ` gives no pixels there, and the engine, as tmux, asked for them (`CSI 18 t`,
   `CSI 14 t`) only after a resize: until then `#{client_cell_width}` is 0 and a picture is
@@ -2864,6 +2864,12 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **AC:** a test client with 0 pixels that answers `CSI 14 t` gets `#{client_cell_width}` and
   `#{window_cell_width}` from its answer without a resize; one that gives pixels is not asked;
   difftests unchanged.
+- **Done (2026-12-14):** `askCell` as the client attaches (after its input is made) and after a
+  resize; `cellLearned` gives the windows the client shows its clients' largest cell and tells
+  their panes, as a resize does. `TestPixelsAskedAndAnswered` asks at attach, answers, and reads
+  `#{client_cell_width}` and `#{window_cell_width}` 10×20 without a resize; `make ci` passes
+  with tmux built with sixel. A client that gives pixels is not asked (`askCell`'s guard, as
+  before).
 
 ### [x] C12.19 Sixel images in panes, as tmux built with sixel
 - **Goal:** a program in a pane shows real pictures in a terminal that can (Windows Terminal,

@@ -233,12 +233,48 @@ func (s *Server) ttyResize(c *attachedClient, size ipc.Size, ask bool) {
 	} else {
 		ypixel = size.YPixel / sy
 	}
-	if ask && (xpixel == 0 || ypixel == 0) && c.in.parser != nil && !c.in.parser.WinsizeQuery && c.tty.AskSize() {
-		c.in.parser.WinsizeQuery = true
-	}
 	c.tty.Sx, c.tty.Sy = sx, sy
 	c.xpixel, c.ypixel = xpixel, ypixel
+	if ask {
+		s.askCell(c)
+	}
 	c.cellChanged()
+}
+
+// askCell asks the client's terminal for its size in cells and pixels when it gave no pixel
+// size and is not asked already; the answer comes back as input (winsizeReply).
+func (s *Server) askCell(c *attachedClient) {
+	if (c.xpixel == 0 || c.ypixel == 0) && c.in.parser != nil && !c.in.parser.WinsizeQuery && c.tty.AskSize() {
+		c.in.parser.WinsizeQuery = true
+	}
+}
+
+// cellLearned gives each window the client shows its clients' largest cell once the client's
+// terminal said its pixel size (K18), told to the panes as a resize tells them.
+func (s *Server) cellLearned(c *attachedClient) {
+	seen := map[*model.Window]bool{}
+	for _, sess := range s.tree.Sessions() {
+		for _, wl := range sess.Links() {
+			w := wl.Window
+			if seen[w] || !c.shows(w) || w.Options.GetNumber("window-size") == windowSizeManual {
+				continue
+			}
+			seen[w] = true
+			x, y := 0, 0
+			for _, o := range s.attached {
+				if o.shows(w) {
+					x, y = largestCell(x, y, o)
+				}
+			}
+			ox, oy := w.XPixel, w.YPixel
+			if w.SetPixels(x, y); w.XPixel == ox && w.YPixel == oy {
+				continue
+			}
+			for _, p := range w.Panes {
+				s.paneResized(p)
+			}
+		}
+	}
 }
 
 // cellChanged gives the client's formats its cell's size (#{client_cell_width}).
@@ -263,6 +299,7 @@ func (s *Server) winsizeReply(c *attachedClient, rows, cols, ypixel, xpixel int)
 		c.ypixel = ypixel / c.tty.Sy
 	}
 	c.cellChanged()
+	s.cellLearned(c)
 	s.invalidate(c)
 }
 

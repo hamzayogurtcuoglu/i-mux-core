@@ -131,6 +131,9 @@ func (s *Server) attach(hello *ipc.Hello, sess *model.Session, queue *ipc.Queue)
 		erase = *hello.Erase
 	}
 	s.startInput(c, erase)
+	// K18: a terminal that gave no pixel size is asked for it now that its answers are read,
+	// not after its first resize as tmux does (WSL in Windows Terminal gives none).
+	s.askCell(c)
 	// server_client_open: the theme colours as the terminal opens (after the input state,
 	// which they live in, is made).
 	s.updateThemeColours(c)
