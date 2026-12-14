@@ -25,7 +25,8 @@ harness's, needed to run i-mux's e2e suite on i-mux-core in Phase 6, and a unit 
 has code for 3.7's and 3.8's changes, such as a double click's second press and display-message's
 strftime) and the version i-mux's e2e suite passes on: on tmux 3.6, `TestPaneKeys` and
 `TestSidebarDoubleClick` fail. i-mux also supports tmux 3.2 to 3.7, but i-mux-core only needs to
-behave like 3.8 and report itself as 3.8 (ARCHITECTURE.md E9).
+behave like 3.8 and report itself as 3.8 (ARCHITECTURE.md E9). The tmux the difftests compare with
+is 3.8 built with `--enable-sixel` (E25), as the engine keeps a pane's sixel images.
 
 ---
 
@@ -390,6 +391,11 @@ source and generated config among them):
   of infinity, which depends on the processor: `-9223372036854775808` on amd64,
   `9223372036854775808` on arm64 (which saturates).
 - `#{version}` is `3.8`, the tmux the engine follows (`imux-core -V` names both).
+- `#{sixel_support}` is `1`, as tmux built with sixel says (E25), but on Windows, where the
+  console host drops a program's sixel (K16), `0`. `#{window_cell_width}` and
+  `#{window_cell_height}` are the window's cell in pixels, which images are decoded with (16 and
+  32 until a client says its own), and `#{client_cell_width}` and `#{client_cell_height}` the
+  client's, 0 when its terminal has not said.
 - A window named with `-n` has `automatic-rename` off, as tmux's `spawn.c` does.
 - `pane_dead_signal` is the signal's number on Linux, which has no `sys_signame`, and its name
   (`kill`, `term`, …) on macOS, as tmux's `sig2name`.
@@ -679,6 +685,23 @@ modifyOtherKeys).
   `-w` and a program's OSC 52 with `set-clipboard on` reach the client's terminal clipboard
   (`Ms`); with the default, `external`, a program's OSC 52 is ignored.
   `testdata/diff/buffers.txt` checks these against tmux.
+- **Sixel images** (E25, C12.19): a pane's program's sixel image is kept at the cursor's cell
+  with its size in cells (decoded with `#{window_cell_width}` × `#{window_cell_height}` pixel
+  cells); one wider than the pane or taller than its height less a line is first cut to the
+  columns from the cursor and to that height (its bottom kept). The pane scrolls so it fits, and
+  the cursor then goes to the first column of the line below it. ASCII written over it, erasing or
+  inserting and deleting characters or lines on its lines, a scroll up past it (cutting it), a
+  scroll down, reverse index, clear, DECALN, RIS or resize remove it; the alternate screen keeps
+  the main screen's images until it ends. No more than 19 images on the server: a new one frees
+  the oldest. Every client showing the pane gets it after the pane's text, cut to what shows
+  and scaled to its own cell, when its terminal has `sixel` (`terminal-features`, `Sxl`, or its
+  DA1 reply) and its cell's size (`TIOCGWINSZ`, else its `CSI 14 t` or `16 t` reply); any other
+  client sees tmux's placeholder, `SIXEL IMAGE (WxH)` on the image's first line, padded with
+  `+` to its width, then lines of `+`. A program asks whether the engine keeps images with
+  `#{sixel_support}`, and whether a client shows them with its `#{client_termfeatures}`
+  (`sixel`) and `#{client_cell_width}`. `testdata/diff/sixel.txt` checks these against tmux 3.8
+  built with sixel, the client's terminal decoding what it gets with the engine's own decoder.
+  Differences: K15, K16, K17.
 - **Copy mode:** entering it (`copy-mode` with `-H -e -u -d -M -q`); the mouse selection a
   double or triple click makes; `copy-pipe-and-cancel` to buffer and clipboard; wheel scrolling
   in and out of it, and `pane_in_mode`. A pane in copy mode shows a copy of its screen and
@@ -691,8 +714,10 @@ modifyOtherKeys).
 ### Replies to programs
 
 The engine answers a program's queries exactly as tmux 3.8 does, including how it names itself:
-DA1 `ESC [ ? 1 ; 2 c`, DA2 `ESC [ > 84 ; 0 ; 0 c` and XTVERSION `ESC P > | tmux 3.8 ESC \`, so
-programs that adapt to tmux adapt the same way. `testdata/vt/replies.txt` lists every query
+DA1 `ESC [ ? 1 ; 2 ; 4 c` (tmux built with sixel, E25), DA2 `ESC [ > 84 ; 0 ; 0 c` and XTVERSION
+`ESC P > | tmux 3.8 ESC \`, so programs that adapt to tmux adapt the same way. XTSMGRAPHICS
+(`CSI ? Pi ; Pa ; Pv S`, at most three parameters) answers `ESC [ ? 1 ; 0 ; 1024 S` to a query
+of the colour registers (`1;1`, `1;2`, `1;4`) and `ESC [ ? Pi ; 3 ; Pv S` to anything else. `testdata/vt/replies.txt` lists every query
 checked, and `replies.out` tmux's answers; the difftest runs it in a pane on both engines.
 
 ## 9. Environment of panes
@@ -821,5 +846,9 @@ tmux, and in `%COMSPEC% /d /s /c` on Windows (E14).
 | K12 | Windows: where the console host itself handles a sequence otherwise than tmux, the pane shows the console host's result: the alternate screens 47 and 1047; LNM (20), DECSTR, HPR, VPR, CHT and DECCOLM; REP past the end of the line (it wraps); inserting and deleting lines outside the scroll region; the cursor after writing the last column; custom tab stops; invalid UTF-8 | The console host's emulation (E12): fixtures `altscreen-47`, `alternate-narrow-write`, `cursor-move`, `csi-ignored`, `modes-deccolm`, `edit-chars`, `edit-lines`, `cursor-pending-wrap`, `tabs-stops`, `utf8-invalid` |
 | K13 | Windows: after a resize a pane shows the console host's reflow of its window, and the lines that had scrolled into the pane's history are not reflowed with it (ConPTY gives the engine no history) | ConPTY's own behaviour (E12): fixture `reflow-history` |
 | K14 | No more than 64 MiB of input waits for a program, a pane's or a popup's, that does not read it: a write that would take what waits past that (a key, a report, a paste) is dropped whole, and the first one dropped after one that was kept shows `Input to pane %N dropped: its program is not reading` on the clients attached to the pane's session (a popup's: `Input to the popup dropped: its program is not reading`, on its client). tmux keeps all of it: sixteen 8 MiB pastes into a program that does not read grew tmux 3.8's server by 133 MB | A program that never reads (busy, or waiting for the server itself) must not grow the server without limit (C12.15); tested by `internal/pty`'s `TestInputLimit` and `TestWriteToProgramNotReadingIsBounded`, and `internal/server`'s `TestInputPastTheLimit` |
+
+| K15 | Sixel images (E25): an image is cut at its pane's edges and at the window's rows when it is drawn; tmux 3.8 cuts it only to the window, so an image that starts past a pane's first column runs over the pane's right edge. An image a popup, a menu, a drop zone or a message (over a pane over the status line) covers any of is not drawn while it does; tmux draws images last, over all of them. A client without sixel gets the placeholder text as cells cut to the pane, each line starting at the image's column; tmux writes it as text ending each line with `\r\n`, so its lines after the first start at the terminal's first column, it runs past the pane, and an image on the terminal's last line scrolls the terminal | i-mux's menus and popups open over panes, and must be seen over a picture; a pane's picture must not cover its neighbour. Tested by `internal/render`'s sixel tests; the difftest's scenes keep images inside a pane at the window's first column, where both agree |
+| K16 | Windows: a pane's program's sixel images are not shown, and `#{sixel_support}` is 0: the console host drops the sixel before the engine reads it, with no flags and with `PSEUDOCONSOLE_PASSTHROUGH_MODE` | ConPTY's own behaviour (E12, E25): `spikes/conpty`'s `TestSixelProbe` on build 26200 |
+| K17 | Sixel images: an image of more than 3840×2160 pixels is dropped, the oldest images are freed while all of them pass four times that, and an image that would pass four times that once scaled for a client's cell is not sent to that client; tmux keeps any image up to 10000×10000 pixels | Decoded, tmux's limits let a program make the server hold 3.8 GB (19 images of 200 MB) (ARCHITECTURE.md §7, E25); tested by `internal/vt`'s sixel tests |
 
 New rows are added only with a test showing the difference and a reason.

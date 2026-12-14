@@ -2867,13 +2867,27 @@ i-mux's `make ci` must pass with tmux exactly as before.
     decoded and kept on the screen at the cursor's cell with its size in cells; text written over
     it, a clear, a scroll past it or a resize removes it; drawing a pane sends it, re-encoded and
     cut to the pane, to each client whose terminal has `sixel`, after the pane's text; a client
-    without it sees the cells it covers as they are. `sixel_support` is 1. The limits tmux keeps
-    (images per screen, pixels per image) are the engine's too.
+    without it, or without a cell size, gets tmux's placeholder text, `SIXEL IMAGE (WxH)` and
+    `+` (checked on tmux 3.8 built with sixel). `sixel_support` is 1. The limits tmux keeps (19
+    images on the server, 10000 pixels a side, 1024 colour registers, a 1 MiB string) are the
+    engine's too, with caps of its own on an image's pixels (E25, K17).
+  - The decision is E25 (ARCHITECTURE.md), the differences K15–K17 (COMPATIBILITY.md): images
+    cut to their pane, not drawn under a popup, menu, drop zone or message, the placeholder as
+    frame cells. `#{window_cell_width}` and `#{window_cell_height}` give the window's cell, as
+    tmux (they were 0), so a program can size its pictures in cells.
   - Cell size in pixels from the client (`TIOCGWINSZ` pixels, else `CSI 14 t`/`16 t`), as tmux.
   - Check tmux, don't guess: a difftest against tmux 3.8 built with sixel, a pinned build of it in
-    the difftest images; what it keeps, removes and sends recorded in COMPATIBILITY.md.
+    the difftest images; what it keeps, removes and sends recorded in COMPATIBILITY.md. The pinned
+    tmux itself is built with `--enable-sixel` (`scripts/build-tmux.sh`): it changes only DA1,
+    XTSMGRAPHICS, `sixel_support` and images, so one reference serves every difftest (the reply
+    fixture's DA1 becomes `ESC [ ? 1 ; 2 ; 4 c`). The headless client decodes the sixel it gets
+    with the engine's decoder, and its dump lists the images on its terminal (cell, size in
+    cells and pixels, a hash of the pixels), so a `screen` step compares them.
   - Windows: ConPTY on build 26100 passes sixel from a pane's program to the engine or not
-    (`spikes/conpty`); if not, Windows' panes keep half blocks and the decision says so.
+    (`spikes/conpty`); if not, Windows' panes keep half blocks and the decision says so. Answered
+    on 2026-12-14 with `spikes/conpty`'s `TestSixelProbe` through `scripts/wsl-windows-test.sh` on
+    build 26200: the console host drops it, with no flags and with passthrough mode. So
+    `#{sixel_support}` is 0 on Windows (K16) and Browse keeps half blocks there.
   - Security (§5): an image is decoded and re-encoded by the engine, never passed raw; its size
     capped before it is decoded.
   - i-mux's side, after this: Browse asks `#{sixel_support}` and draws pictures as sixel (T173.4).
