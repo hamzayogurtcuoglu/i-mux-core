@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -230,4 +231,85 @@ func FuzzReader(f *testing.F) {
 			_ = fr.Decode(&h)
 		}
 	})
+}
+
+// TestQueueFinal (C12.21): a client's last frames go past the cap, after its backlog, or
+// instead of it when it stopped reading; the queue then ends.
+func TestQueueFinal(t *testing.T) {
+	for _, drop := range []bool{false, true} {
+		q := NewQueue(10, time.Second)
+		now := time.Unix(0, 0)
+		q.now = func() time.Time { return now }
+		for range 3 {
+			_ = q.Push(Frame{Type: TypeOutput, Payload: []byte("123456")})
+		}
+		_ = q.Push(Frame{Type: TypeOutput, Payload: []byte("x")}) // over the cap from now
+		now = now.Add(2 * time.Second)
+		if err := q.Push(Frame{Type: TypeOutput, Payload: []byte("y")}); !errors.Is(err, ErrTooSlow) {
+			t.Fatalf("stayed over: %v", err)
+		}
+		if !q.Stuck() {
+			t.Fatal("not stuck")
+		}
+		q.Final(drop, Frame{Type: TypeOutput, Payload: []byte("reset")}, Frame{Type: TypeDetach})
+		select {
+		case <-q.Done():
+		default:
+			t.Fatal("Done not closed")
+		}
+		var got []string
+		for {
+			f, ok := q.Pop()
+			if !ok {
+				break
+			}
+			got = append(got, string(f.Payload)+"/"+strconv.Itoa(int(f.Type)))
+		}
+		want := []string{"reset/" + strconv.Itoa(int(TypeOutput)), "/" + strconv.Itoa(int(TypeDetach))}
+		if !drop {
+			o := "/" + strconv.Itoa(int(TypeOutput))
+			want = append([]string{"123456" + o, "123456" + o, "123456" + o, "x" + o}, want...)
+		}
+		if strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Fatalf("drop %v: %q, want %q", drop, got, want)
+		}
+		q.Final(false, Frame{Type: TypeExit}) // once ended, nothing more
+		if _, ok := q.Pop(); ok {
+			t.Fatal("a frame after the end")
+		}
+	}
+}
+
+// TestQueueWhenBelow: the call comes once, as the writer takes the queue down to the level, or
+// at once when it is there; never after the queue closed.
+func TestQueueWhenBelow(t *testing.T) {
+	q := NewQueue(0, 0)
+	calls := 0
+	q.WhenBelow(0, func() { calls++ })
+	if calls != 1 {
+		t.Fatalf("an empty queue: %d calls", calls)
+	}
+	for range 3 {
+		_ = q.Push(Frame{Type: TypeOutput, Payload: []byte("1234")})
+	}
+	q.WhenBelow(4, func() { calls++ })
+	q.Pop() // 8 left
+	if calls != 1 {
+		t.Fatalf("over the level: %d calls", calls)
+	}
+	q.Pop() // 4 left
+	q.Pop()
+	if calls != 2 {
+		t.Fatalf("down to the level: %d calls, want one more", calls)
+	}
+	_ = q.Push(Frame{Type: TypeOutput, Payload: []byte("1234")})
+	q.WhenBelow(0, func() { calls++ })
+	q.Close()
+	q.Pop()
+	if calls != 2 {
+		t.Fatalf("after the close: %d calls", calls)
+	}
+	if q.Stuck() {
+		t.Fatal("stuck without a cap reached")
+	}
 }

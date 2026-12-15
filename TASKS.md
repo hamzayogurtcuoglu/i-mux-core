@@ -2945,7 +2945,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   a whole frame). The owner's check in Windows
   Terminal on WSL (USER) is open.
 
-### [ ] C12.21 A slow terminal is drawn less, never left frozen
+### [x] C12.21 A slow terminal is drawn less, never left frozen
 - **Goal:** a terminal slow for what it is sent (pictures: Termium in i-mux's Browse, in Windows
   Terminal on WSL) never freezes i-mux. Found on 2026-12-15: after some minutes on Google, the
   owner's i-mux stopped drawing and taking keys, and had to be closed.
@@ -2968,6 +2968,15 @@ i-mux's `make ci` must pass with tmux exactly as before.
   queue's last frames past its cap, its wait for a level, and its end; a client that stops reading is held, not detached, and drawn again with the latest screen
   once it reads; a client too slow gets `too slow` and the end of its connection, without the
   backlog; one that never reads loses its connection after the wait; `make ci`.
+- **Done (2026-12-15):** `writeFrame` writes output in frames of at most `ipc.MaxFrame`, and the
+  writer closes a connection whose write failed; `holdDraw` (tmux's `TTY_BLOCK`) with the
+  queue's `WhenBelow`; `endClient` ends with the queue's `Final` (the backlog dropped when the
+  queue is `Stuck`), and `serveAttached` closes an ended client's connection after `EndWait`.
+  `TestBigFrameReachesClient`, `TestSlowClientHeldNotDetached`, `TestTooSlowClientToldAndLetGo`
+  and `TestEndedClientNotReadingLetGo` failed before the fix; `TestQueueFinal` and
+  `TestQueueWhenBelow`. The soak again, 5 minutes: the client attached all along, 1,328
+  pictures (125 MB) drawn, the server answering in 3 ms (208 ms at most, under the heaviest
+  load); before, nothing more was drawn after 15 s. `make ci` passes.
 
 ---
 

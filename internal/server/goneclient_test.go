@@ -184,6 +184,12 @@ func TestClientEndedOnce(t *testing.T) {
 // connection, which it returns unread.
 func attachClient(t *testing.T, path, tty string) net.Conn {
 	t.Helper()
+	return attachClientSized(t, path, tty, 40, 10)
+}
+
+// attachClientSized is attachClient with a terminal of cols×rows.
+func attachClientSized(t *testing.T, path, tty string, cols, rows int) net.Conn {
+	t.Helper()
 	conn, err := ipc.Dial(path)
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +210,7 @@ func attachClient(t *testing.T, path, tty string) net.Conn {
 	}{
 		{ipc.TypeHello, &ipc.Hello{
 			Protocol: ipc.ProtocolVersion, Cwd: "/", StdinTTY: true, StdoutTTY: true, UTF8: true,
-			TTYName: tty, Size: ipc.Size{Cols: 40, Rows: 10},
+			TTYName: tty, Size: ipc.Size{Cols: cols, Rows: rows},
 			Env: map[string]string{"TERM": "xterm-256color"}, Terminfo: rec.Caps, Erase: &erase,
 		}},
 		{ipc.TypeCommand, &ipc.Command{Commands: [][]string{{"attach-session", "-t", "a"}}}},

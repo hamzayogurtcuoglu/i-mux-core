@@ -136,6 +136,14 @@ All notable changes to i-mux-core are listed here. The format follows
 
 ### Fixed
 
+- A frame of output over 1 MiB (several sixel pictures, as Termium draws Google the whole width
+  of Windows Terminal) is written in pieces: before, its write failed and the client was never
+  drawn again, its keys going nowhere, until it was closed (C12.21).
+- A terminal slow for what it is sent (pictures) is drawn less, as tmux's `TTY_BLOCK`, instead
+  of being detached `too slow`; a client that is ended is always told why, even over its queue's
+  cap, and one that does not go within 5 s loses its connection. Before, the `too slow` frame
+  was refused by the full queue and the client was left showing its last screen, its keys going
+  nowhere (C12.21).
 - `window-style`, `window-active-style` and `pane-colours` colour the panes, as in tmux, also
   in panes already running when they change; OSC 10/11 queries are answered with them (C8.10).
 - A mouse motion the Windows console ends like a release (`ESC [ < 35 ; x ; y m`) is read as a

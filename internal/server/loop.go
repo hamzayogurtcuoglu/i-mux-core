@@ -47,6 +47,13 @@ type Options struct {
 	// has connected or HoldTimeout has passed: the client that started it is on its way.
 	HoldForClient bool
 	HoldTimeout   time.Duration // 0: 5 s
+
+	// An attached client's output queue: its byte cap and how long it may stay over it (0:
+	// ipc's defaults), and how long an ended client may take to read its last frames before
+	// its connection is closed (0: 5 s). C12.21.
+	QueueCap   int
+	QueueGrace time.Duration
+	EndWait    time.Duration
 }
 
 // Server is the server's state and loop.

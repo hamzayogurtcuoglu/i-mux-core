@@ -28,6 +28,8 @@ type drawState struct {
 	lastDraw  time.Time
 	scheduled bool // a draw is due on a timer
 	frames    int  // frames drawn
+	// held is set while the client's queue is too full for it to be drawn (holdDraw).
+	held bool
 }
 
 // view is what the client shows.
@@ -100,7 +102,7 @@ func (s *Server) drawDirty() {
 	s.dirty = false
 	now := s.opts.Now()
 	for _, c := range s.attached {
-		if c.gone || c.closed.Load() || !c.draw.dirty || c.draw.scheduled {
+		if c.gone || c.closed.Load() || !c.draw.dirty || c.draw.scheduled || c.draw.held {
 			continue
 		}
 		if wait := FrameInterval - now.Sub(c.draw.lastDraw); wait > 0 {
@@ -126,7 +128,7 @@ func (s *Server) drawAfter(c *attachedClient, d time.Duration) {
 
 // drawClient draws a client's frame now.
 func (s *Server) drawClient(c *attachedClient) {
-	if c.gone || c.closed.Load() {
+	if c.gone || c.closed.Load() || s.holdDraw(c) {
 		return
 	}
 	now := s.opts.Now()
@@ -140,6 +142,32 @@ func (s *Server) drawClient(c *attachedClient) {
 		c.draw.dirty = true
 		s.drawAfter(c, max(d.Sub(now), FrameInterval))
 	}
+}
+
+// holdDraw reports whether the client is too far behind to be drawn now (C12.21), as tmux's
+// TTY_BLOCK: while its queue holds more than 8 bytes per cell of its terminal (a frame with
+// pictures is many times that) it is not drawn, and stays dirty; once the queue is down to an
+// eighth of a byte per cell, it is drawn with what changed since its last frame. A terminal slow
+// for what it is sent shows fewer frames, not old ones, and is not detached "too slow".
+func (s *Server) holdDraw(c *attachedClient) bool {
+	if c.draw.held {
+		c.draw.dirty = true // the draw asked for comes once the client is let go
+		return true
+	}
+	cells := c.tty.Sx * c.tty.Sy
+	if c.queue.Len() <= 1+cells*8 {
+		return false
+	}
+	c.draw.held, c.draw.dirty = true, true
+	c.queue.WhenBelow(1+cells/8, func() {
+		go s.post(func() {
+			c.draw.held = false
+			if c.draw.dirty && !c.gone {
+				s.drawClient(c)
+			}
+		})
+	})
+	return true
 }
 
 // redrawAll marks every attached client dirty: commands may have changed what any shows.

@@ -124,7 +124,7 @@ func (s *Server) handle(c net.Conn) {
 	}
 	var res commands.Result
 	var att *attachedClient
-	queue := ipc.NewQueue(0, 0)
+	queue := ipc.NewQueue(s.opts.QueueCap, s.opts.QueueGrace)
 	ran := make(chan struct{})
 	if !s.post(func() {
 		// The list may wait for jobs (run-shell, if-shell): it goes on in later events,

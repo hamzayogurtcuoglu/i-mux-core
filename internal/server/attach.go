@@ -1,6 +1,7 @@
 package server
 
 import (
+	"io"
 	"net"
 	"sync/atomic"
 	"time"
@@ -190,12 +191,18 @@ func (s *Server) endClient(c *attachedClient, t ipc.Type, reason string, code in
 	s.clearOverlay(c)
 	s.clearPrompt(c)
 	c.tty.Stop(c.tty.Sy)
-	s.send(c)
 	c.gone = true
-	if f, err := ipc.Encode(t, &ipc.End{Reason: reason, Code: code}); err == nil {
-		_ = c.queue.Push(f)
+	// The terminal given back and the reason go past the queue's cap (C12.21): a full queue
+	// refused them, and the client went on showing its last screen, its keys going nowhere. A
+	// client that stopped reading is not sent its backlog first.
+	var last []ipc.Frame
+	if b := c.tty.Take(); len(b) > 0 {
+		last = append(last, ipc.Frame{Type: ipc.TypeOutput, Payload: b})
 	}
-	c.queue.Close()
+	if f, err := ipc.Encode(t, &ipc.End{Reason: reason, Code: code}); err == nil {
+		last = append(last, f)
+	}
+	c.queue.Final(c.queue.Stuck(), last...)
 	s.removeAttached(c)
 }
 
@@ -237,9 +244,33 @@ func (s *Server) serveAttached(conn net.Conn, r *ipc.Reader, c *attachedClient) 
 			if !ok {
 				return
 			}
-			if err := ipc.WriteFrame(conn, f.Type, f.Payload); err != nil {
+			if err := writeFrame(conn, f); err != nil {
+				// The client is not left showing a screen nothing draws (C12.21).
+				_ = conn.Close()
 				return
 			}
+		}
+	}()
+	// An ended client reads its last frames and closes the connection. One that does not,
+	// within EndWait, loses it (C12.21): it is not left attached to nothing, nor the writer
+	// stuck in a write. (The server does not close first: a named pipe closed on Windows may
+	// lose what its client has not read yet.)
+	readDone := make(chan struct{})
+	defer close(readDone)
+	go func() {
+		select {
+		case <-readDone:
+			return
+		case <-c.queue.Done():
+		}
+		wait := s.opts.EndWait
+		if wait <= 0 {
+			wait = 5 * time.Second
+		}
+		select {
+		case <-readDone:
+		case <-time.After(wait):
+			_ = conn.Close()
 		}
 	}()
 	for {
@@ -280,6 +311,20 @@ func (s *Server) serveAttached(conn net.Conn, r *ipc.Reader, c *attachedClient) 
 	})
 	c.queue.Close()
 	<-written
+}
+
+// writeFrame writes f, its output in frames of at most ipc.MaxFrame (C12.21): a frame drawing
+// several pictures is larger, and its write failed; the writer then stopped, the connection
+// open, and the client showed its last screen while its keys went nowhere.
+func writeFrame(w io.Writer, f ipc.Frame) error {
+	p := f.Payload
+	for f.Type == ipc.TypeOutput && len(p) > ipc.MaxFrame {
+		if err := ipc.WriteFrame(w, f.Type, p[:ipc.MaxFrame]); err != nil {
+			return err
+		}
+		p = p[ipc.MaxFrame:]
+	}
+	return ipc.WriteFrame(w, f.Type, p)
 }
 
 // shutdownClients tells every attached client the server is going (kill-server); like tmux's
