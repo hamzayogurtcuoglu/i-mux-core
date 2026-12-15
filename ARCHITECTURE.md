@@ -289,9 +289,21 @@ encoded again.
   `Hello` with another version by a `VersionError` frame holding its own version, and closes the
   connection; the client reports `error connecting to <socket path> (protocol version N, server
   has M)`, which i-mux reads as no server.
-- **Back-pressure:** each attached client's output goes through a queue with a byte cap (4 MiB).
-  A client that stays over the cap for more than a second is detached with the reason
-  `too slow`, so a client that stops reading cannot make the server grow without limit (§7).
+- **Frame size:** a frame carries at most 1 MiB; the server writes a client's output in as many
+  frames as it takes (a frame drawing several sixel pictures is larger), and closes a
+  connection whose write failed, so a client is never left with a writer that stopped (C12.21).
+- **Back-pressure:** each attached client's output goes through a queue. As tmux's
+  `TTY_BLOCK`, a client whose queue holds more than 8 bytes per cell of its terminal is not
+  drawn; once the queue is down to an eighth of a byte per cell it is drawn again, with what
+  changed since its last frame. A terminal slow for the pictures it is sent then shows fewer
+  frames, never old ones, and stays attached. The queue's byte cap (4 MiB) is the last guard: a
+  client that stays over it for more than a second (one that stopped reading) is detached with
+  the reason `too slow`, so it cannot make the server grow without limit (§7). An ended client's
+  last frames (its terminal given back, then the reason) go past the cap, the frames still
+  queued for a client too slow dropped before them; the client reads them and closes the
+  connection, and one that has not within 5 s loses it. A client is never left showing a screen
+  nothing draws, its keys going nowhere (C12.21). The server does not close first: a named
+  pipe closed on Windows may lose what its client has not read yet.
 
 ---
 

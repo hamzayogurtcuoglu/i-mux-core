@@ -2945,6 +2945,30 @@ i-mux's `make ci` must pass with tmux exactly as before.
   a whole frame). The owner's check in Windows
   Terminal on WSL (USER) is open.
 
+### [ ] C12.21 A slow terminal is drawn less, never left frozen
+- **Goal:** a terminal slow for what it is sent (pictures: Termium in i-mux's Browse, in Windows
+  Terminal on WSL) never freezes i-mux. Found on 2026-12-15: after some minutes on Google, the
+  owner's i-mux stopped drawing and taking keys, and had to be closed.
+- **Details:** the cause: a frame drawing several pictures (Google full width: 1.06 MB) is over
+  an ipc frame's 1 MiB; its write failed, the connection's writer stopped without a word, and
+  the connection stayed open: nothing was drawn again, keys were read and dropped. The output
+  is now written in frames of at most 1 MiB, and a connection whose write fails is closed.
+  Found with a log of the server's draws in the soak below. Then, behind it: a client over its
+  queue's cap for more than a second was detached `too slow`,
+  but the frame saying so went through the same queue, which refused it, and the server waited
+  for the client to close the connection: the client went on showing its last screen, its keys
+  read and dropped. Reproduced by a 12-minute soak (an engine with a Browse window the whole
+  width, a client reading as a busy terminal does): after 52 s the server listed no client, the
+  connection still open both sides. Fix, as tmux's `TTY_BLOCK`: a client whose queue holds more
+  than `1 + cells × 8` bytes is not drawn until it is down to `1 + cells / 8`, then drawn with
+  what changed. The cap stays as the last guard; an ended client's last frames go past it (for
+  a client too slow, after the frames still queued are dropped); a client that has not read
+  them and gone within 5 s loses its connection.
+- **AC:** unit tests: a frame over 1 MiB reaches the client whole, and what follows it; the
+  queue's last frames past its cap, its wait for a level, and its end; a client that stops reading is held, not detached, and drawn again with the latest screen
+  once it reads; a client too slow gets `too slow` and the end of its connection, without the
+  backlog; one that never reads loses its connection after the wait; `make ci`.
+
 ---
 
 ## Dependency overview
