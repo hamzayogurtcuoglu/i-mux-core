@@ -15,6 +15,7 @@
 package vt
 
 import (
+	"bytes"
 	"sync"
 	"time"
 )
@@ -317,7 +318,9 @@ type Parser struct {
 	state   state
 	discard bool
 	bel     bool
-	timer   bool // tmux's ground timer runs: a string (OSC, DCS, APC, …) has started
+	timer   bool   // tmux's ground timer runs: a string (OSC, DCS, APC, …) has started
+	strings uint64 // how many strings have started: the number of the one the timer runs for
+	conHost bool   // the output comes through a Windows console host (dcsCut)
 
 	inter    [maxIntermediate]byte
 	interLen int
@@ -363,15 +366,20 @@ func (p *Parser) clear() {
 // unterminated before it gives up on it. Tests shorten it.
 var GroundTimeout = 5 * time.Second
 
-// InString reports whether a string has started and not ended: the pane's reader then calls
-// Expire once GroundTimeout passes with no more output, as tmux's ground timer does.
-func (p *Parser) InString() bool { return p.timer }
-
-// Expire gives up on an unterminated string: the parser returns to the ground state. It
-// reports whether there was one; the caller then also resets its current cell (colours and
-// attributes), as tmux's input_reset does.
-func (p *Parser) Expire() bool {
+// StringID is the number of the string that has started and not ended, or 0: the pane's reader
+// calls Expire with it GroundTimeout after it started, as tmux's ground timer does.
+func (p *Parser) StringID() uint64 {
 	if !p.timer {
+		return 0
+	}
+	return p.strings
+}
+
+// Expire gives up on the unterminated string id: the parser returns to the ground state. It
+// reports whether it was still in it; the caller then also resets its current cell (colours and
+// attributes), as tmux's input_reset does.
+func (p *Parser) Expire(id uint64) bool {
+	if id == 0 || p.StringID() != id {
 		return false
 	}
 	p.clear()
@@ -408,7 +416,31 @@ func (p *Parser) setState(next state) {
 	case stDcsEnter, stOscString, stApcString, stRenameString, stConsumeST:
 		p.clear()
 		p.timer = true
+		p.strings++
 	}
+}
+
+// tmuxPassthrough starts the data of a DCS that wraps a sequence for the terminal around tmux,
+// each ESC of it doubled.
+var tmuxPassthrough = []byte("tmux;")
+
+// dcsCut ends a DCS whose ST the Windows console host swallowed (C12.22, K19), at c, its next
+// byte: it gives a program's DCS on without the ST, so all that followed was the string's. An
+// ESC that does not go on with the string begins the next sequence, and tmux's passthrough ends
+// with the sequence in it: at its BEL, or its ST with the ESC doubled. It reports whether c is
+// done with.
+func (p *Parser) dcsCut(c byte) bool {
+	wrapped := bytes.HasPrefix(p.input, tmuxPassthrough)
+	switch {
+	case p.state == stDcsEscape:
+		if c != '\\' && (c != 0x1b || !wrapped) {
+			p.setState(stEscEnter)
+		}
+	case wrapped && (c == 0x07 || c == '\\' && p.input[len(p.input)-1] == 0x1b):
+		p.setState(stGround)
+		return true
+	}
+	return false
 }
 
 // stopUTF8 ends a UTF-8 sequence that cannot be completed: tmux prints U+FFFD for it.
@@ -465,6 +497,9 @@ func (p *Parser) Write(b []byte) (int, error) {
 			}
 			p.h.Print(b[i:j])
 			i = j - 1
+			continue
+		}
+		if p.conHost && (p.state == stDcsHandler || p.state == stDcsEscape) && p.dcsCut(c) {
 			continue
 		}
 		tr := &lookup[p.state][c]

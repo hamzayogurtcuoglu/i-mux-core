@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/hamzayogurtcuoglu/i-mux-core/internal/ipc"
+	"github.com/hamzayogurtcuoglu/i-mux-core/internal/model"
+	"github.com/hamzayogurtcuoglu/i-mux-core/internal/vt"
 )
 
 // popupShown reports whether the attached client shows a popup.
@@ -100,4 +102,28 @@ func TestPopupFocus(t *testing.T) {
 	w.waitPane("focus: 1b5b4f out")
 	kw.run(t, "display-popup", "-C")
 	w.waitPane("focus: 1b5b49 in")
+}
+
+// TestPopupGroundTimer: a popup's program that never ends a string is given up on too (C12.22).
+func TestPopupGroundTimer(t *testing.T) {
+	old := vt.GroundTimeout
+	vt.GroundTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { vt.GroundTimeout = old })
+	w := newKeyWorld(t)
+	w.run(t, "bind", "-n", "F2", "display-popup", "-E", "printf '\\033Pnever ends'; while :; do printf ' visible'; sleep 0.05; done")
+	w.typed("\x1bOQ")
+	w.waitPopup(t, true)
+	waitFor(t, "text after the dropped string", func() bool {
+		var text string
+		_ = w.s.Do(func(*model.Tree) {
+			for _, c := range w.s.attached {
+				if pd := c.popup; pd != nil {
+					pd.mu.Lock()
+					text = pd.term.Screen.Capture(vt.CaptureOptions{})
+					pd.mu.Unlock()
+				}
+			}
+		})
+		return strings.Contains(text, "visible")
+	})
 }

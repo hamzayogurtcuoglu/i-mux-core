@@ -246,6 +246,10 @@ func (p *conProc) Wait() (ExitStatus, error) {
 
 func (p *conProc) Pid() int { return p.pid }
 
+// ConsoleHost says that the output comes through a Windows console host, which gives a
+// program's DCS strings on without their end (C12.22).
+func (p *conProc) ConsoleHost() bool { return true }
+
 // Fd implements Proc: a pseudo console has no descriptor, so it is the job's handle, from which
 // platform.ForegroundCommand reads what runs in the pane (C8.6).
 func (p *conProc) Fd() int { return int(p.job) }

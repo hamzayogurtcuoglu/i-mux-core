@@ -208,11 +208,16 @@ func TestGroundTimer(t *testing.T) {
 	r := &recorder{}
 	p := NewParser(r)
 	p.Write([]byte("\x1b]2;never ends"))
-	if !p.InString() {
+	id := p.StringID()
+	if id == 0 {
 		t.Fatal("not in a string")
 	}
-	if !p.Expire() || p.State() != "ground" || p.InString() {
-		t.Fatalf("after Expire: state %s, in string %v", p.State(), p.InString())
+	// The timer of an earlier string gives up on no later one.
+	if p.Expire(id+1) || p.Expire(0) || p.StringID() != id {
+		t.Fatal("another string's timer gave up on this one")
+	}
+	if !p.Expire(id) || p.State() != "ground" || p.StringID() != 0 {
+		t.Fatalf("after Expire: state %s, in string %d", p.State(), p.StringID())
 	}
 	p.Write([]byte("ok"))
 	if len(r.out) != 2 || r.out[0] != "print o" {
@@ -222,7 +227,7 @@ func TestGroundTimer(t *testing.T) {
 	for _, s := range []string{"\x1b]2;x\x07", "\x1b]2;x\x1b\\", "\x1bPq\x1b\\", "\x1b[1m", "abc"} {
 		p := NewParser(&recorder{})
 		p.Write([]byte(s))
-		if p.InString() || p.Expire() {
+		if p.StringID() != 0 {
 			t.Errorf("%q: the timer still runs", s)
 		}
 	}
@@ -230,7 +235,7 @@ func TestGroundTimer(t *testing.T) {
 	for _, s := range []string{"\x1b]", "\x1bP", "\x1bP1;2", "\x1bPq", "\x1b_", "\x1bk", "\x1bX", "\x1b^"} {
 		p := NewParser(&recorder{})
 		p.Write([]byte(s))
-		if !p.InString() {
+		if p.StringID() == 0 {
 			t.Errorf("%q: no timer", s)
 		}
 	}

@@ -401,6 +401,7 @@ func (s *Server) Spawn(p *model.Pane, spec pty.Spec) error {
 	if w := p.Window; w != nil {
 		p.Term.XPixel, p.Term.YPixel = w.XPixel, w.YPixel
 	}
+	p.Term.SetConsoleHost(consoleHosted(proc))
 	p.Term.EnableImages(s.images)
 	// window_pane_create: a pane's title starts as the host name.
 	if h, err := os.Hostname(); err == nil {
@@ -431,31 +432,58 @@ func (s *Server) Spawn(p *model.Pane, spec pty.Spec) error {
 	return nil
 }
 
-type deadliner interface{ SetReadDeadline(time.Time) error }
+// groundTimer is tmux's ground timer (input_start_ground_timer) for one reader: a string its
+// program does not end is given up on vt.GroundTimeout after it started, whatever comes
+// meanwhile (C12.22).
+type groundTimer struct {
+	id uint64 // the string it runs for, 0 for none
+	t  *time.Timer
+}
+
+// watch follows term after a write, with mu, which guards term, held.
+func (g *groundTimer) watch(mu *sync.Mutex, term *vt.Terminal) {
+	id := term.StringID()
+	if id == g.id {
+		return
+	}
+	g.stop()
+	if g.id = id; id != 0 {
+		g.t = time.AfterFunc(vt.GroundTimeout, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			term.ExpireString(id)
+		})
+	}
+}
+
+func (g *groundTimer) stop() {
+	if g.t != nil {
+		g.t.Stop()
+	}
+}
+
+// consoleHosted reports whether proc's output comes through a Windows console host.
+func consoleHosted(proc pty.Proc) bool {
+	h, ok := proc.(interface{ ConsoleHost() bool })
+	return ok && h.ConsoleHost()
+}
 
 // read is a pane's reader goroutine.
 func (s *Server) read(p *model.Pane, st *paneState) {
 	defer s.readers.Done()
 	buf := make([]byte, 32<<10)
-	dl, _ := p.Proc.(deadliner)
+	var ground groundTimer
+	defer ground.stop()
 	for {
 		n, err := p.Proc.Read(buf)
 		if n > 0 {
 			p.Mu.Lock()
 			_, _ = p.Term.Write(buf[:n])
 			replies := p.Term.DrainReplies()
-			inString := p.Term.InString()
+			ground.watch(&p.Mu, p.Term)
 			p.Mu.Unlock()
 			if len(replies) > 0 {
 				_, _ = p.Proc.Write(replies)
-			}
-			if dl != nil {
-				// tmux's ground timer: an unterminated string is given up on after a quiet spell.
-				if inString {
-					_ = dl.SetReadDeadline(time.Now().Add(vt.GroundTimeout))
-				} else {
-					_ = dl.SetReadDeadline(time.Time{})
-				}
 			}
 			if !st.pending.Swap(true) {
 				s.post(func() {
@@ -470,13 +498,6 @@ func (s *Server) read(p *model.Pane, st *paneState) {
 					}
 				})
 			}
-		}
-		if errors.Is(err, os.ErrDeadlineExceeded) {
-			p.Mu.Lock()
-			p.Term.ExpireString()
-			p.Mu.Unlock()
-			_ = dl.SetReadDeadline(time.Time{})
-			continue
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {

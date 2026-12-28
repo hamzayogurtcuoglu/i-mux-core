@@ -19,6 +19,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/hamzayogurtcuoglu/i-mux-core/internal/vt"
 )
 
 // output collects what a program writes until its output ends.
@@ -360,5 +362,47 @@ func TestConPTYWriteToProgramNotReadingIsBounded(t *testing.T) {
 	}
 	if drops != overflows {
 		t.Errorf("InputDropped called %d times for %d overflows", drops, overflows)
+	}
+}
+
+// TestConPTYWrappedCopy: a copy a program wraps for tmux (ESC P tmux; … ESC \), as Claude Code
+// sends it, does not take what the program writes next, though ConPTY swallows the wrapper's end
+// (C12.22, K19).
+func TestConPTYWrappedCopy(t *testing.T) {
+	p := powershell(t, `$e=[char]27; $b=[char]7; [Console]::Write("${e}Ptmux;${e}${e}]52;c;aGVsbG8=${b}${e}\"); Start-Sleep -Milliseconds 300; 1..3 | % { [Console]::WriteLine("after $_"); Start-Sleep -Milliseconds 100 }; Start-Sleep 60`)
+	h, ok := p.(interface{ ConsoleHost() bool })
+	if !ok || !h.ConsoleHost() {
+		t.Fatal("a ConPTY's output is a console host's")
+	}
+	term := vt.NewTerminal(80, 24, 100)
+	term.SetConsoleHost(true)
+	var raw bytes.Buffer
+	var mu sync.Mutex
+	go func() {
+		b := make([]byte, 4096)
+		for {
+			n, err := p.Read(b)
+			mu.Lock()
+			raw.Write(b[:n])
+			_, _ = term.Write(b[:n])
+			mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		mu.Lock()
+		got, seen := term.Screen.Capture(vt.CaptureOptions{}), raw.String()
+		mu.Unlock()
+		if strings.Contains(got, "after 3") {
+			t.Logf("ConPTY gave %q", seen)
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the screen is %q after ConPTY gave %q", got, seen)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

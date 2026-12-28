@@ -2978,7 +2978,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   pictures (125 MB) drawn, the server answering in 3 ms (208 ms at most, under the heaviest
   load); before, nothing more was drawn after 15 s. `make ci` passes.
 
-### [ ] C12.22 A copy a program wraps for tmux never freezes its pane
+### [x] C12.22 A copy a program wraps for tmux never freezes its pane
 - **Goal:** a program that copies with tmux's passthrough (`ESC P tmux; … ESC \`) keeps drawing on
   Windows. Found on 2026-12-28 from a user's report: text selected with the mouse in Claude Code,
   in i-mux on Windows, froze Claude's pane; Esc and typing did nothing.
@@ -2998,6 +2998,14 @@ i-mux's `make ci` must pass with tmux exactly as before.
   and what follows them on the screen; DCS on a PTY unchanged; a string never ended is given up on
   while output goes on, in a pane and in a popup; on real Windows (both builds) Claude Code, on a
   pretend API, goes on drawing and typing after a selection; `make ci`.
+- **Done (2026-12-28):** `dcsCut` in `internal/vt`'s parser, on when the program's `Proc` says
+  `ConsoleHost` (a ConPTY's); `groundTimer` in the pane's and the popup's reader, by the string's
+  number (`StringID`), so an old timer gives up on no later string; the PTY's `SetReadDeadline` is
+  gone. `TestConsoleHostDCS`, `TestWrappedCopyOnConsoleHost`, `TestGroundTimerWhileWriting` and
+  `TestPopupGroundTimer` failed before. On GitHub's Windows, `TestConPTYWrappedCopy` shows the
+  missing end on both builds, and Claude Code (2.1.340 and 2.1.358) in i-mux, frozen for good on
+  20348 before, went on drawing and typing after the same drag on both. `make ci` passes but for
+  the sixel differences of a local tmux built before E25, which `main` has here too.
 
 ---
 

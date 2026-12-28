@@ -133,14 +133,18 @@ func (t *Terminal) Resize(cols, rows int) {
 // pane's; a popup's terminal keeps none, as in tmux.
 func (t *Terminal) EnableImages(st *ImageStore) { t.Screen.store = st }
 
-// InString reports whether an OSC, DCS, APC or similar string has started and not ended; the
-// pane's reader then gives up on it after vt.GroundTimeout without output (ExpireString).
-func (t *Terminal) InString() bool { return t.parser.InString() }
+// SetConsoleHost says that the output comes through a Windows console host (ConPTY), which
+// gives a program's DCS strings on without their end (C12.22, K19).
+func (t *Terminal) SetConsoleHost(on bool) { t.parser.conHost = on }
 
-// ExpireString gives up on an unterminated string, as tmux's ground timer does: back to the
+// StringID is the number of the OSC, DCS, APC or similar string that has started and not ended,
+// or 0; the pane's reader gives up on it vt.GroundTimeout after it started (ExpireString).
+func (t *Terminal) StringID() uint64 { return t.parser.StringID() }
+
+// ExpireString gives up on the unterminated string id, as tmux's ground timer does: back to the
 // ground state, with the current style reset.
-func (t *Terminal) ExpireString() {
-	if t.parser.Expire() {
+func (t *Terminal) ExpireString(id uint64) {
+	if t.parser.Expire(id) {
 		t.in.resetCell()
 	}
 }

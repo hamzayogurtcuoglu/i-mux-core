@@ -190,6 +190,41 @@ func TestGroundTimer(t *testing.T) {
 	waitFor(t, "text after the dropped string", func() bool { return strings.Contains(screen(p), "visible") })
 }
 
+// TestGroundTimerWhileWriting: a program that goes on writing does not put the timer off, as
+// tmux's runs from the string's start (C12.22): the pane showed nothing for as long as it wrote.
+func TestGroundTimerWhileWriting(t *testing.T) {
+	old := vt.GroundTimeout
+	vt.GroundTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { vt.GroundTimeout = old })
+	s := startServer(t, Options{})
+	p := newPane(t, s, "a", sh("printf '\\033Pnever ends'; while :; do printf ' visible'; sleep 0.05; done"))
+	waitFor(t, "text after the dropped string", func() bool { return strings.Contains(screen(p), "visible") })
+}
+
+// conHostPTY gives programs' output as from a Windows console host.
+type conHostPTY struct{ pty.PTY }
+
+func (c conHostPTY) Start(spec pty.Spec) (pty.Proc, error) {
+	p, err := c.PTY.Start(spec)
+	return conHostProc{p}, err
+}
+
+type conHostProc struct{ pty.Proc }
+
+func (conHostProc) ConsoleHost() bool { return true }
+
+// TestWrappedCopyOnConsoleHost: a pane on a console host goes on drawing after a copy wrapped
+// for tmux whose end was swallowed (C12.22), without waiting for the ground timer.
+func TestWrappedCopyOnConsoleHost(t *testing.T) {
+	s := startServer(t, Options{PTY: conHostPTY{&pty.Unix{KillGrace: 100 * time.Millisecond}}})
+	start := time.Now()
+	p := newPane(t, s, "a", sh("printf '\\033Ptmux;\\033\\033]52;c;aGVsbG8=\\007\\033[Hvisible'; exec sleep 100"))
+	waitFor(t, "what the program drew after its copy", func() bool { return strings.Contains(screen(p), "visible") })
+	if d := time.Since(start); d >= vt.GroundTimeout {
+		t.Errorf("it took %v: the ground timer's work", d)
+	}
+}
+
 // A split resizes the first pane's screen and its program's terminal (TASKS.md C2.5).
 func TestSplitResizesPane(t *testing.T) {
 	s := startServer(t, Options{})

@@ -108,10 +108,6 @@ func (p *unixProc) Read(b []byte) (int, error) {
 // (C12.13).
 func (p *unixProc) Write(b []byte) (int, error) { return p.in.Write(b) }
 
-// SetReadDeadline makes a pending or later Read return os.ErrDeadlineExceeded at t (the zero
-// time removes the deadline); the pane's reader uses it for tmux's ground timer.
-func (p *unixProc) SetReadDeadline(t time.Time) error { return p.master.SetReadDeadline(t) }
-
 func (p *unixProc) Resize(cols, rows, xpixel, ypixel int) error {
 	return unix.IoctlSetWinsize(p.fd, unix.TIOCSWINSZ, winsize(cols, rows, xpixel, ypixel))
 }

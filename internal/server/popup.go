@@ -186,6 +186,7 @@ func (s *Server) DisplayPopup(spec commands.PopupSpec, done func(status int)) bo
 		term: vt.NewTerminal(jx, jy, 0), proc: p, done: done,
 		status: 128 + int(syscall.SIGHUP),
 	}
+	pd.term.SetConsoleHost(consoleHosted(p))
 	pd.term.ExtendedKeys = s.extendedKeys()
 	pd.term.ClipboardMode = s.clipboardMode()
 	pd.term.SetClipboard = func(clip string, b []byte) {
@@ -205,12 +206,15 @@ func (s *Server) DisplayPopup(spec commands.PopupSpec, done func(status int)) bo
 func (s *Server) readPopup(pd *popup) {
 	defer s.readers.Done()
 	buf := make([]byte, 32<<10)
+	var ground groundTimer
+	defer ground.stop()
 	for {
 		n, err := pd.proc.Read(buf)
 		if n > 0 {
 			pd.mu.Lock()
 			_, _ = pd.term.Write(buf[:n])
 			replies := pd.term.DrainReplies()
+			ground.watch(&pd.mu, pd.term)
 			pd.mu.Unlock()
 			if len(replies) > 0 {
 				_, _ = pd.proc.Write(replies)

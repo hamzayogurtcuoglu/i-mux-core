@@ -136,6 +136,11 @@ All notable changes to i-mux-core are listed here. The format follows
 
 ### Fixed
 
+- Windows: a program that copies with tmux's passthrough (Claude Code does when text is selected
+  with the mouse) no longer freezes its pane. ConPTY swallows the end of that sequence, and all the
+  program drew afterwards was taken as part of it (C12.22, K19).
+- A string a program never ends is given up on 5 s after it started, as in tmux, also while the
+  program goes on writing, in popups, and on Windows, where nothing gave up on it (C12.22).
 - A frame of output over 1 MiB (several sixel pictures, as Termium draws Google the whole width
   of Windows Terminal) is written in pieces: before, its write failed and the client was never
   drawn again, its keys going nowhere, until it was closed (C12.21).
