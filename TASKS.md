@@ -2978,6 +2978,27 @@ i-mux's `make ci` must pass with tmux exactly as before.
   pictures (125 MB) drawn, the server answering in 3 ms (208 ms at most, under the heaviest
   load); before, nothing more was drawn after 15 s. `make ci` passes.
 
+### [ ] C12.22 A copy a program wraps for tmux never freezes its pane
+- **Goal:** a program that copies with tmux's passthrough (`ESC P tmux; … ESC \`) keeps drawing on
+  Windows. Found on 2026-12-28 from a user's report: text selected with the mouse in Claude Code,
+  in i-mux on Windows, froze Claude's pane; Esc and typing did nothing.
+- **Details:** Claude Code sends a copy twice when `TMUX` is set: a plain OSC 52 and one in the
+  passthrough. ConPTY gives the second on without its last `ESC \` (seen on builds 20348 and 26100),
+  so the emulator, which as tmux ends a DCS only at `ESC \`, took everything the program drew after
+  it as the string's: until an `ESC \` of something else (26100 ends OSC 8 links with one), or for
+  ever (20348 ends them with BEL). The ground timer did not help: it was the PTY's read deadline,
+  which a ConPTY's pipe has not, and every output put it off, where tmux's runs from the string's
+  start. Two fixes:
+  - a pane or popup on a ConPTY ends a DCS at an `ESC` that does not go on with it (the sequence it
+    begins is then read as usual), and a `tmux;` one also where the sequence in it ends (BEL, or
+    the doubled `ESC ESC \`), K19;
+  - the ground timer is a timer of the pane's and the popup's reader, on every system, from the
+    string's start and not put off by output, as tmux's.
+- **AC:** unit tests that failed before: the bytes both builds give, whole and split at every byte,
+  and what follows them on the screen; DCS on a PTY unchanged; a string never ended is given up on
+  while output goes on, in a pane and in a popup; on real Windows (both builds) Claude Code, on a
+  pretend API, goes on drawing and typing after a selection; `make ci`.
+
 ---
 
 ## Dependency overview
