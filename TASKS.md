@@ -3028,6 +3028,19 @@ i-mux's `make ci` must pass with tmux exactly as before.
   every time on 20348 before, with a `conhost.exe` handle left per program, and pass on both
   builds. `make ci` passes but for the sixel differences of a local tmux built before E25.
 
+### [ ] C12.24 The Windows listener closes each pipe instance once
+- **Goal:** closing the server's pipe never closes a handle that is not its own. Found on
+  2026-12-29 checking C12.23: `internal/ipc`'s tests failed about once in 300 runs with "The
+  handle is invalid" for a folder of the test's own.
+- **Details:** `Close` closed the waiting instance while `Accept` could still have it: a client
+  that connected at that moment made `Accept` close it again, and the value may by then be another
+  handle's, of a file, a pane's pipe or the runtime's own (one run ended in a fatal error of Go's
+  runtime). It can happen as the server ends. `Accept` now owns the instance while it runs: `Close`
+  sets an event that ends its waiting, and closes the instance after it.
+- **AC:** a test in which a client connects as the listener closes, and handles opened then stay
+  open, which failed before; the refusal of another user's client is accepted by its test also
+  when it comes before `Dial` has returned; on builds 20348 and 26100; `make ci`.
+
 ---
 
 ## Dependency overview
