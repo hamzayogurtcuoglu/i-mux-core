@@ -136,6 +136,8 @@ All notable changes to i-mux-core are listed here. The format follows
 
 ### Fixed
 
+- Windows: a client waited for ever for a server that did not start; it gives up after 5 s, as on
+  macOS and Linux (C12.26).
 - Resizing a window with a pane whose program had ended (`remain-on-exit`) could give that pane's
   size to the program of a pane opened after it (C12.25).
 - Windows: a client that connected just as the server ended made it close a handle twice, the second

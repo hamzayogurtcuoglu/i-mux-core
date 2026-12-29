@@ -51,20 +51,31 @@ func listenAndLoad(s *server.Server, path, config string, ready *os.File) error 
 // waitStarted reads what the server this client started says on its start pipe: "listening"
 // within startTimeout, then "ready" with no limit, however long the config takes, as tmux's
 // first client waits for its command; or why it could not start.
+//
+// The limit is a timer of its own, not the pipe's read deadline, which Windows' pipes do not have
+// (C12.26). When it passes the read is left behind; the client ends then, and the read with it.
 func waitStarted(r *os.File) error {
-	_ = r.SetReadDeadline(time.Now().Add(startTimeout))
 	br := bufio.NewReader(r)
-	line, err := br.ReadString('\n')
+	first := make(chan string, 1)
+	go func() {
+		line, _ := br.ReadString('\n')
+		first <- line
+	}()
+	limit := time.NewTimer(startTimeout)
+	defer limit.Stop()
+	var line string
+	select {
+	case line = <-first:
+	case <-limit.C:
+		return fmt.Errorf("server did not start within %v", startTimeout)
+	}
 	switch msg := strings.TrimSpace(line); {
 	case msg == "listening":
 	case msg != "":
 		return errors.New(msg)
-	case errors.Is(err, os.ErrDeadlineExceeded):
-		return fmt.Errorf("server did not start within %v", startTimeout)
 	default:
 		return errors.New("server exited unexpectedly")
 	}
-	_ = r.SetReadDeadline(time.Time{})
 	line, _ = br.ReadString('\n')
 	switch msg := strings.TrimSpace(line); {
 	case msg == "ready":

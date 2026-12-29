@@ -3059,13 +3059,15 @@ i-mux's `make ci` must pass with tmux exactly as before.
   80x24) and `TestConPTYResizeAfterClose` covers Windows. In the engine itself, the new pane of 30
   columns beside a dead one is told 30.
 
-### [ ] C12.26 A server that does not start is given up on, on Windows too
+### [x] C12.26 A server that does not start is given up on, on Windows too
 - **Goal:** a client that starts a server says `server did not start within 5s` on every system.
 - **Details:** the limit was the start pipe's read deadline, which Windows' anonymous pipes do not
   have (`file type does not support deadline`, ignored), so the client waited for ever; C12.22's
   ground timer was the same mistake. The limit is now a timer beside the read, on every system.
 - **AC:** a test that fails before on Windows: a start pipe on which nothing comes ends the wait with
   that error; `make ci`.
+- **Done (2026-12-29):** `waitStarted` in `internal/cli/start.go`; `TestWaitStartedLimit`, and
+  `TestWaitStartedSlowConfig` for a config that takes longer than the limit.
 
 ---
 
