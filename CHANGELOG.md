@@ -136,6 +136,8 @@ All notable changes to i-mux-core are listed here. The format follows
 
 ### Fixed
 
+- Windows: a client that connected just as the server ended made it close a handle twice, the second
+  time perhaps another one's (C12.24).
 - Windows: on older builds (20348) every pane and popup that had closed left a handle open in the
   server, its console host's, which the system's own call forgets (C12.23).
 - Windows: a program that copies with tmux's passthrough (Claude Code does when text is selected

@@ -180,15 +180,18 @@ func TestPipeOtherUserRefused(t *testing.T) {
 	PeerSID = func(uint32) (*windows.SID, error) { return system, nil }
 	got := accept(t, l)
 	c, err := Dial(path)
-	if err != nil {
+	switch {
+	case err == nil:
+		buf := make([]byte, 1)
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err := c.Read(buf); err != io.EOF {
+			t.Fatalf("the refused client read: %v", err)
+		}
+		_ = c.Close()
+	case !errors.Is(err, errNotOwnServer):
+		// Disconnected already when Dial asks whose server it is, it does not learn that.
 		t.Fatal(err)
 	}
-	buf := make([]byte, 1)
-	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	if _, err := c.Read(buf); err != io.EOF {
-		t.Fatalf("the refused client read: %v", err)
-	}
-	_ = c.Close()
 	PeerSID = real
 	c2, err := Dial(path)
 	if err != nil {
@@ -239,6 +242,45 @@ func TestPipeNoServer(t *testing.T) {
 	}
 	if _, err := Dial(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("dial after the server closed: %v", err)
+	}
+}
+
+// A client that connects as the listener closes: the instance is closed once. Closed twice, the
+// second closes whatever got its value meanwhile, here one of the events (C12.24).
+func TestPipeCloseWhileConnecting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s")
+	for round := range 1000 {
+		l, err := Listen(path)
+		if err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		got := accept(t, l)
+		n, err := windows.UTF16PtrFromString(PipeName(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := windows.CreateFile(n, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
+		if err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		if err := l.Close(); err != nil {
+			t.Fatalf("round %d: Close: %v", round, err)
+		}
+		var events [8]windows.Handle
+		for i := range events {
+			if events[i], err = windows.CreateEvent(nil, 1, 0, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if s := <-got; s != nil {
+			_ = s.Close()
+		}
+		for i, ev := range events {
+			if err := windows.CloseHandle(ev); err != nil {
+				t.Fatalf("round %d: event %d was closed by the listener: %v", round, i, err)
+			}
+		}
+		_ = windows.CloseHandle(c)
 	}
 }
 

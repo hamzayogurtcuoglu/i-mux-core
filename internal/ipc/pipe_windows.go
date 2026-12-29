@@ -248,8 +248,14 @@ type Listener struct {
 	user *windows.SID
 	sa   *windows.SecurityAttributes
 
+	// stop is an event Close sets, which ends the waiting of Accept.
+	stop     windows.Handle
+	stopOnce sync.Once
+
+	// mu is held by Accept as long as it runs, so an instance has one owner at a time: Close
+	// closes the waiting one only after Accept has ended (C12.24).
 	mu      sync.Mutex
-	pending windows.Handle // the instance waiting for a client
+	pending windows.Handle // the instance waiting for a client; 0 if there is none
 	closed  bool
 }
 
@@ -265,11 +271,13 @@ func Listen(path string) (*Listener, error) {
 		return nil, err
 	}
 	l := &Listener{name: PipeName(path), user: user, sa: sa}
-	h, err := l.instance(true)
-	if err != nil {
+	if l.pending, err = l.instance(true); err != nil {
 		return nil, err
 	}
-	l.pending = h
+	if l.stop, err = windows.CreateEvent(nil, 1, 0, nil); err != nil {
+		_ = windows.CloseHandle(l.pending)
+		return nil, err
+	}
 	return l, nil
 }
 
@@ -291,7 +299,8 @@ func (l *Listener) instance(first bool) (windows.Handle, error) {
 	return h, nil
 }
 
-// connect waits for a client on instance h, until it connects or the listener closes.
+// connect waits for a client on instance h, until it connects or Close is called
+// (net.ErrClosed).
 func (l *Listener) connect(h windows.Handle) error {
 	ev, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
@@ -306,55 +315,65 @@ func (l *Listener) connect(h windows.Handle) error {
 	case !errors.Is(err, windows.ERROR_IO_PENDING):
 		return err
 	}
+	which, werr := windows.WaitForMultipleObjects([]windows.Handle{ev, l.stop}, false, windows.INFINITE)
+	if werr != nil || which != windows.WAIT_OBJECT_0 {
+		_ = windows.CancelIoEx(h, ov)
+	}
+	// Also after a cancel: the system writes to ov until the operation has ended.
 	var n uint32
-	return windows.GetOverlappedResult(h, ov, &n, true)
+	err = windows.GetOverlappedResult(h, ov, &n, true)
+	switch {
+	case werr != nil:
+		return werr
+	case which != windows.WAIT_OBJECT_0:
+		return net.ErrClosed
+	}
+	return err
+}
+
+// stopped reports whether Close was called.
+func (l *Listener) stopped() bool {
+	ev, err := windows.WaitForSingleObject(l.stop, 0)
+	return err != nil || ev == windows.WAIT_OBJECT_0
 }
 
 // Accept returns the next connection from the server's own user. Others are disconnected at
 // once, without a reply.
 func (l *Listener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	for {
-		l.mu.Lock()
-		h, closed := l.pending, l.closed
-		l.mu.Unlock()
-		if closed {
+		if l.closed || l.stopped() {
 			return nil, net.ErrClosed
 		}
-		if err := l.connect(h); err != nil {
-			l.mu.Lock()
-			closed := l.closed
-			l.mu.Unlock()
-			if closed {
-				return nil, net.ErrClosed
-			}
-			_ = windows.CloseHandle(h)
-			if h, err = l.instance(false); err != nil {
+		if l.pending == 0 { // the last one could not be replaced
+			h, err := l.instance(false)
+			if err != nil {
 				return nil, err
 			}
-			l.mu.Lock()
 			l.pending = h
-			l.mu.Unlock()
+		}
+		h := l.pending
+		if err := l.connect(h); err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return nil, err // the instance is Close's
+			}
+			l.pending = 0
+			_ = windows.CloseHandle(h)
 			continue
 		}
 		// The next instance waits before this one is handed over, so clients are never refused
 		// for want of one.
 		next, err := l.instance(false)
-		l.mu.Lock()
-		if l.closed {
-			l.mu.Unlock()
-			if err == nil {
-				_ = windows.CloseHandle(next)
-			}
-			_ = windows.CloseHandle(h)
-			return nil, net.ErrClosed
-		}
+		l.pending = next
 		if err != nil {
-			l.mu.Unlock()
 			_ = windows.CloseHandle(h)
 			return nil, err
 		}
-		l.pending = next
-		l.mu.Unlock()
+		if l.stopped() {
+			_ = windows.CloseHandle(h)
+			return nil, net.ErrClosed
+		}
 		if !l.allowed(h) {
 			_ = windows.DisconnectNamedPipe(h)
 			_ = windows.CloseHandle(h)
@@ -374,15 +393,19 @@ func (l *Listener) allowed(h windows.Handle) bool {
 	return err == nil && windows.EqualSid(sid, l.user)
 }
 
-// Close stops listening: the waiting instance is cancelled and closed.
+// Close stops listening: a waiting Accept ends, then the waiting instance is closed.
 func (l *Listener) Close() error {
+	l.stopOnce.Do(func() { _ = windows.SetEvent(l.stop) })
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
 		return nil
 	}
 	l.closed = true
-	_ = windows.CancelIoEx(l.pending, nil)
+	_ = windows.CloseHandle(l.stop)
+	if l.pending == 0 {
+		return nil
+	}
 	return windows.CloseHandle(l.pending)
 }
 
