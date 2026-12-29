@@ -108,8 +108,20 @@ func (p *unixProc) Read(b []byte) (int, error) {
 // (C12.13).
 func (p *unixProc) Write(b []byte) (int, error) { return p.in.Write(b) }
 
+// Resize implements Proc. It goes through the open file, not the descriptor's number: after
+// Close that is the next PTY's (C12.25).
 func (p *unixProc) Resize(cols, rows, xpixel, ypixel int) error {
-	return unix.IoctlSetWinsize(p.fd, unix.TIOCSWINSZ, winsize(cols, rows, xpixel, ypixel))
+	c, err := p.master.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var set error
+	if c.Control(func(fd uintptr) {
+		set = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, winsize(cols, rows, xpixel, ypixel))
+	}) != nil {
+		return os.ErrClosed // the only way it fails
+	}
+	return set
 }
 
 // winsize is a size in cells and, from a cell's size in pixels, in pixels (tmux's spawn and

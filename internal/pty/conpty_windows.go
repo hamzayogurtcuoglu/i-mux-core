@@ -40,7 +40,10 @@ type conProc struct {
 	status  ExitStatus
 	waitErr error
 
-	hpcOnce   sync.Once
+	hpcOnce sync.Once
+	// hpcMu keeps Resize and the closing of hpc apart; hpcGone is set before it closes (C12.25).
+	hpcMu     sync.Mutex
+	hpcGone   bool
 	closeOnce sync.Once
 }
 
@@ -211,6 +214,9 @@ func (p *conProc) reap() {
 // read, so a reader must keep reading meanwhile; it is given closeTimeout.
 func (p *conProc) closePseudoConsole() {
 	p.hpcOnce.Do(func() {
+		p.hpcMu.Lock()
+		p.hpcGone = true
+		p.hpcMu.Unlock()
 		closed := make(chan struct{})
 		go func() {
 			release := hostHandle(p.hpc)
@@ -283,8 +289,14 @@ func (p *conProc) Read(b []byte) (int, error) {
 // (C12.13): the pipe's write waits while the program does not read.
 func (p *conProc) Write(b []byte) (int, error) { return p.inQ.Write(b) }
 
-// Resize implements Proc. A pseudo console has no size in pixels.
+// Resize implements Proc. A pseudo console has no size in pixels. One that is closed is freed
+// memory, so it is not touched (C12.25).
 func (p *conProc) Resize(cols, rows, _, _ int) error {
+	p.hpcMu.Lock()
+	defer p.hpcMu.Unlock()
+	if p.hpcGone {
+		return os.ErrClosed
+	}
 	return windows.ResizePseudoConsole(p.hpc, coord(cols, rows))
 }
 

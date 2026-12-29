@@ -3043,7 +3043,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **Done (2026-12-29):** `Listener` in `internal/ipc/pipe_windows.go`. `TestPipeCloseWhileConnecting`
   failed in every one of over 2,000 runs before, on both builds, and in none after.
 
-### [ ] C12.25 A pane kept after its program ended resizes no other pane
+### [x] C12.25 A pane kept after its program ended resizes no other pane
 - **Goal:** a dead pane (`remain-on-exit`) that is resized touches only its own screen. Found on
   2026-12-29 looking for bugs like C12.23's; seen on macOS with the engine itself.
 - **Details:** `Proc.Resize` used the PTY's descriptor number, also after `Close`. The next pane's
@@ -3055,6 +3055,9 @@ i-mux's `make ci` must pass with tmux exactly as before.
   terminal has gone it returns `os.ErrClosed`, as a closed file; tmux skips a pane without one.
 - **AC:** a test that fails before: a PTY opened after another closed keeps its size when the closed
   one is resized; `Resize` after `Close` is `os.ErrClosed` on every system; `make ci`.
+- **Done (2026-12-29):** `TestResizeAfterClose` failed before (the next PTY became 55x15 instead of
+  80x24) and `TestConPTYResizeAfterClose` covers Windows. In the engine itself, the new pane of 30
+  columns beside a dead one is told 30.
 
 ### [ ] C12.26 A server that does not start is given up on, on Windows too
 - **Goal:** a client that starts a server says `server did not start within 5s` on every system.

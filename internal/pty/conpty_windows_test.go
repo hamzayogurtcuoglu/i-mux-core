@@ -237,6 +237,31 @@ func TestConPTYHandles(t *testing.T) {
 	}
 }
 
+// A pseudo console that has gone is not resized: it is freed memory (C12.25).
+func TestConPTYResizeAfterClose(t *testing.T) {
+	p, err := New().Start(Spec{Argv: []string{"cmd.exe", "/d", "/c", "echo closed"}, Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := collect(p)
+	for i := 0; ; i++ { // while the program ends and its console closes by itself
+		if err := p.Resize(60+i%40, 20, 0, 0); errors.Is(err, os.ErrClosed) {
+			break
+		}
+		if i == 20000 {
+			t.Fatal("the console of an ended program is still resized")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	<-o.ended
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Resize(55, 15, 0, 0); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("Resize after Close: %v, want %v", err, os.ErrClosed)
+	}
+}
+
 // Programs that start and close at the same time leave no handles behind either, and none loses
 // one of its own to another's closing (C12.23): a handle's value goes to the next one opened.
 func TestConPTYHandlesTogether(t *testing.T) {

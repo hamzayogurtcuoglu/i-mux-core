@@ -397,3 +397,30 @@ func TestWriteToProgramNotReadingIsBounded(t *testing.T) {
 		t.Errorf("the heap grew by %d MiB for %d MiB written", grew>>20, 3*InputLimit>>20)
 	}
 }
+
+// Resizing a PTY that is closed does nothing: its descriptor's number is the next PTY's, whose
+// program would get the size (C12.25).
+func TestResizeAfterClose(t *testing.T) {
+	old := startSh(t, &Unix{}, "exit 0")
+	_, _ = io.Copy(io.Discard, old)
+	if _, err := old.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	next := startSh(t, &Unix{}, "sleep 60")
+	if next.Fd() != old.Fd() {
+		t.Logf("the number was not used again: %d, then %d", old.Fd(), next.Fd())
+	}
+	if err := old.Resize(55, 15, 8, 16); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("Resize after Close: %v, want %v", err, os.ErrClosed)
+	}
+	ws, err := unix.IoctlGetWinsize(next.Fd(), unix.TIOCGWINSZ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws.Col != 80 || ws.Row != 24 {
+		t.Errorf("the next PTY is %dx%d, want 80x24", ws.Col, ws.Row)
+	}
+}

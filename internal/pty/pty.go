@@ -42,7 +42,8 @@ type PTY interface {
 type Proc interface {
 	io.ReadWriter
 	// Resize sets the PTY's size, in cells and (from a cell's size in pixels) in pixels; the
-	// program gets SIGWINCH (Unix).
+	// program gets SIGWINCH (Unix). Once the terminal has gone (Close, or on Windows the
+	// program's end) it does nothing and returns os.ErrClosed.
 	Resize(cols, rows, xpixel, ypixel int) error
 	// Wait waits for the program to end and returns how it ended. It may be called any number
 	// of times, from any goroutine.
@@ -52,7 +53,8 @@ type Proc interface {
 	// Pid is the program's process id.
 	Pid() int
 	// Fd is the PTY master's descriptor, for platform.ForegroundCommand and CurrentPath; on
-	// Windows, the job object's handle, which the same functions read.
+	// Windows, the job object's handle, which the same functions read. Not to be used after
+	// Close: the number may be another's by then.
 	Fd() int
 	// Close releases the PTY. A Read blocked in another goroutine returns.
 	Close() error

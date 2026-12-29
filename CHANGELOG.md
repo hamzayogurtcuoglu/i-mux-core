@@ -136,6 +136,8 @@ All notable changes to i-mux-core are listed here. The format follows
 
 ### Fixed
 
+- Resizing a window with a pane whose program had ended (`remain-on-exit`) could give that pane's
+  size to the program of a pane opened after it (C12.25).
 - Windows: a client that connected just as the server ended made it close a handle twice, the second
   time perhaps another one's (C12.24).
 - Windows: on older builds (20348) every pane and popup that had closed left a handle open in the
