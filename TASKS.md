@@ -3007,7 +3007,7 @@ i-mux's `make ci` must pass with tmux exactly as before.
   20348 before, went on drawing and typing after the same drag on both. `make ci` passes but for
   the sixel differences of a local tmux built before E25, which `main` has here too.
 
-### [ ] C12.23 A closed pane leaves no handle behind on older Windows
+### [x] C12.23 A closed pane leaves no handle behind on older Windows
 - **Goal:** the server's handles do not grow with the panes and popups it has had. Found on
   2026-12-29: `TestConPTYHandles` fails on build 20348 (one handle a program), which CI did not
   run on.
@@ -3023,6 +3023,10 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **AC:** `TestConPTYHandles` on builds 20348 and 26100, where it failed on the first; programs
   started and closed at the same time all run and leave no handle either; CI runs the unit tests
   on `windows-2022` (20348) too; `make ci`.
+- **Done (2026-12-29):** `hostHandle` in `internal/pty/conpty_windows.go`. On GitHub's Windows
+  `TestConPTYHandles` and the new `TestConPTYHandlesTogether` (80 programs, 8 at a time) failed
+  every time on 20348 before, with a `conhost.exe` handle left per program, and pass on both
+  builds. `make ci` passes but for the sixel differences of a local tmux built before E25.
 
 ---
 

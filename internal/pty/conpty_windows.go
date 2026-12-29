@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -211,7 +213,9 @@ func (p *conProc) closePseudoConsole() {
 	p.hpcOnce.Do(func() {
 		closed := make(chan struct{})
 		go func() {
+			release := hostHandle(p.hpc)
 			windows.ClosePseudoConsole(p.hpc)
+			release()
 			close(closed)
 		}()
 		select {
@@ -219,6 +223,51 @@ func (p *conProc) closePseudoConsole() {
 		case <-time.After(closeTimeout):
 		}
 	})
+}
+
+// hostHandle prepares closing what ClosePseudoConsole forgets (C12.23): on older builds (seen on
+// 20348, not on 26100) it ends the console host but keeps its process handle open, one for every
+// pseudo console there was. The returned function, to be called after ClosePseudoConsole, closes
+// that handle if it is still open.
+//
+// Nothing documented gives the handle. An HPCON points to three handles, the last one the console
+// host's process; it is used only if it is a process, and that of a console host.
+func hostHandle(hpc windows.Handle) (release func()) {
+	none := func() {}
+	self := windows.CurrentProcess()
+	var members [3]windows.Handle
+	// Not read through a pointer: an address that cannot be read is an error here, not a crash.
+	if err := windows.ReadProcessMemory(self, uintptr(hpc), (*byte)(unsafe.Pointer(&members)), unsafe.Sizeof(members), nil); err != nil {
+		return none
+	}
+	host := members[2]
+	pid, err := windows.GetProcessId(host)
+	if err != nil || pid == 0 || !isConsoleHost(host) {
+		return none
+	}
+	// With a handle of our own the process id cannot go to another process meanwhile, so
+	// afterwards the same id behind the same value means that the handle was left open, even when
+	// other goroutines open handles.
+	var own windows.Handle
+	if err := windows.DuplicateHandle(self, host, self, &own, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		return none
+	}
+	return func() {
+		if now, err := windows.GetProcessId(host); err == nil && now == pid {
+			_ = windows.CloseHandle(host)
+		}
+		_ = windows.CloseHandle(own)
+	}
+}
+
+// isConsoleHost says whether a process is Windows' console host.
+func isConsoleHost(process windows.Handle) bool {
+	b := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(b))
+	if err := windows.QueryFullProcessImageName(process, 0, &b[0], &n); err != nil {
+		return false
+	}
+	return strings.EqualFold(filepath.Base(windows.UTF16ToString(b[:n])), "conhost.exe")
 }
 
 func (p *conProc) Read(b []byte) (int, error) {

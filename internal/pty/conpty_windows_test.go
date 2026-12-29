@@ -225,35 +225,70 @@ func TestConPTYKillTree(t *testing.T) {
 // handle a program (the process, its job, the pipes, the pseudo console). The count still moves
 // in small steps as Go's runtime starts threads for blocking reads, which stay.
 func TestConPTYHandles(t *testing.T) {
-	getCount := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessHandleCount")
-	count := func() uint32 {
-		var n uint32
-		if r, _, err := getCount.Call(uintptr(windows.CurrentProcess()), uintptr(unsafe.Pointer(&n))); r == 0 {
-			t.Fatal(err)
-		}
-		return n
-	}
-	run := func() {
-		p, err := New().Start(Spec{Argv: []string{"cmd.exe", "/d", "/c", "echo x"}, Cols: 80, Rows: 24})
-		if err != nil {
-			t.Fatal(err)
-		}
-		o := collect(p)
-		if _, err := p.Wait(); err != nil {
-			t.Fatal(err)
-		}
-		<-o.ended
-		_ = p.Close()
-	}
-	run() // the first run loads what stays loaded
+	runEcho(t) // the first run loads what stays loaded
 	const programs = 20
-	before := count()
+	before := handleCount(t)
 	for range programs {
-		run()
+		runEcho(t)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if after := count(); after >= before+programs {
+	if after := handleCount(t); after >= before+programs {
 		t.Fatalf("handles: %d before, %d after %d programs", before, after, programs)
+	}
+}
+
+// Programs that start and close at the same time leave no handles behind either, and none loses
+// one of its own to another's closing (C12.23): a handle's value goes to the next one opened.
+func TestConPTYHandlesTogether(t *testing.T) {
+	const together, each = 8, 10
+	round := func(n int) {
+		var wg sync.WaitGroup
+		for range together {
+			wg.Go(func() {
+				for range n {
+					runEcho(t)
+				}
+			})
+		}
+		wg.Wait()
+	}
+	round(2) // the runtime's threads for this many blocking reads
+	before := handleCount(t)
+	round(each)
+	time.Sleep(200 * time.Millisecond)
+	if after := handleCount(t); after >= before+together*each {
+		t.Fatalf("handles: %d before, %d after %d programs", before, after, together*each)
+	}
+}
+
+func handleCount(t *testing.T) uint32 {
+	t.Helper()
+	var n uint32
+	r, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessHandleCount").
+		Call(uintptr(windows.CurrentProcess()), uintptr(unsafe.Pointer(&n)))
+	if r == 0 {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// runEcho runs a program that prints a word and ends, from its start to its Close.
+func runEcho(t *testing.T) {
+	p, err := New().Start(Spec{Argv: []string{"cmd.exe", "/d", "/c", "echo closed"}, Cols: 80, Rows: 24})
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	o := collect(p)
+	if st, err := p.Wait(); err != nil || st.Code != 0 {
+		t.Errorf("Wait: %+v, %v", st, err)
+	}
+	<-o.ended
+	if out := o.text(); !strings.Contains(out, "closed") {
+		t.Errorf("the output is %q", out)
+	}
+	if err := p.Close(); err != nil {
+		t.Error(err)
 	}
 }
 

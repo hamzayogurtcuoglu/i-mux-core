@@ -136,6 +136,8 @@ All notable changes to i-mux-core are listed here. The format follows
 
 ### Fixed
 
+- Windows: on older builds (20348) every pane and popup that had closed left a handle open in the
+  server, its console host's, which the system's own call forgets (C12.23).
 - Windows: a program that copies with tmux's passthrough (Claude Code does when text is selected
   with the mouse) no longer freezes its pane. ConPTY swallows the end of that sequence, and all the
   program drew afterwards was taken as part of it (C12.22, K19).
