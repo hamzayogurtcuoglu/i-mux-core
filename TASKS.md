@@ -3043,6 +3043,27 @@ i-mux's `make ci` must pass with tmux exactly as before.
 - **Done (2026-12-29):** `Listener` in `internal/ipc/pipe_windows.go`. `TestPipeCloseWhileConnecting`
   failed in every one of over 2,000 runs before, on both builds, and in none after.
 
+### [ ] C12.25 A pane kept after its program ended resizes no other pane
+- **Goal:** a dead pane (`remain-on-exit`) that is resized touches only its own screen. Found on
+  2026-12-29 looking for bugs like C12.23's; seen on macOS with the engine itself.
+- **Details:** `Proc.Resize` used the PTY's descriptor number, also after `Close`. The next pane's
+  PTY gets the same number, so resizing a window with a dead pane gave the new pane's program the
+  dead pane's size (48 columns in a pane of 30) when the dead one came after it in the layout. On
+  Windows it gave the freed pseudo console to `ResizePseudoConsole`, also between the program's end
+  and `Close`; seen there only as "The handle is invalid". `Resize` now goes through the open file
+  on Unix, and on Windows under a lock that the pseudo console's closing takes too. After the
+  terminal has gone it returns `os.ErrClosed`, as a closed file; tmux skips a pane without one.
+- **AC:** a test that fails before: a PTY opened after another closed keeps its size when the closed
+  one is resized; `Resize` after `Close` is `os.ErrClosed` on every system; `make ci`.
+
+### [ ] C12.26 A server that does not start is given up on, on Windows too
+- **Goal:** a client that starts a server says `server did not start within 5s` on every system.
+- **Details:** the limit was the start pipe's read deadline, which Windows' anonymous pipes do not
+  have (`file type does not support deadline`, ignored), so the client waited for ever; C12.22's
+  ground timer was the same mistake. The limit is now a timer beside the read, on every system.
+- **AC:** a test that fails before on Windows: a start pipe on which nothing comes ends the wait with
+  that error; `make ci`.
+
 ---
 
 ## Dependency overview
