@@ -3007,6 +3007,23 @@ i-mux's `make ci` must pass with tmux exactly as before.
   20348 before, went on drawing and typing after the same drag on both. `make ci` passes but for
   the sixel differences of a local tmux built before E25, which `main` has here too.
 
+### [ ] C12.23 A closed pane leaves no handle behind on older Windows
+- **Goal:** the server's handles do not grow with the panes and popups it has had. Found on
+  2026-12-29: `TestConPTYHandles` fails on build 20348 (one handle a program), which CI did not
+  run on.
+- **Details:** `ClosePseudoConsole` on 20348 ends the console host (`conhost.exe`) but leaves its
+  process handle open, so each pane keeps a handle and an ended process's object until the server
+  ends; 26100 closes it. No documented call gives that handle. An `HPCON` points to three handles,
+  the last one that process (seen on both builds). It is read with `ReadProcessMemory`, so an
+  address that cannot be read is an error and not a crash, and used only if it is a process and
+  its image `conhost.exe`. After `ClosePseudoConsole` it is closed if the same process is still
+  behind it; a handle of our own, held meanwhile, keeps the process id from going to another
+  process, so a handle opened by another pane at the same value is never closed. Where any of this
+  does not hold nothing is done, as before.
+- **AC:** `TestConPTYHandles` on builds 20348 and 26100, where it failed on the first; programs
+  started and closed at the same time all run and leave no handle either; CI runs the unit tests
+  on `windows-2022` (20348) too; `make ci`.
+
 ---
 
 ## Dependency overview
